@@ -1,7 +1,8 @@
 from datetime import date
 
 from app.candles_1m import MinuteEngine
-from .conftest import at, tick
+from app.feed import Feed
+from .conftest import at, clock_at, tick
 
 
 def make_engine(cal, instrument_type="FUTSTK", expiry=date(2027, 1, 25)):
@@ -74,3 +75,33 @@ def test_index_expiry_minute_stream_stops_at_1530(cal):
     assert engine.stats["out_of_session"] == 1
     out = engine.flush(at(15, 30, 6))
     assert len(out) == 1 and out[0].start == at(15, 29)
+
+
+
+def test_feed_fans_out_same_ticks_to_minute_analytics_and_existing_5m_engine(cfg, cal, engine):
+    minute_engine = MinuteEngine(cal, grace_s=5)
+    minute_engine.register("1001", "FUTSTK", date(2027, 1, 25))
+    callbacks = []
+
+    def on_minute(t):
+        callbacks.append("minute")
+        minute_engine.on_tick(t)
+
+    feed = Feed(
+        cfg, object(), clock_at(at(9, 20, 6)), cal, engine,
+        lambda _bars: callbacks.append("five_minute"),
+        lambda *_args: None,
+        on_tick=on_minute,
+    )
+    for item in (
+        tick(at(9, 14, 59), 10000, 100, seq=1),
+        tick(at(9, 15, 2), 10000, 100, seq=2),
+        tick(at(9, 15, 10), 10100, 110, seq=3),
+    ):
+        feed.process(item)
+
+    assert callbacks == ["minute", "five_minute"] * 3
+    five_minute = engine.flush(at(9, 20, 6))
+    one_minute = minute_engine.flush(at(9, 16, 6))
+    assert len(five_minute) == 1 and five_minute[0].volume == 10
+    assert len(one_minute) == 1 and one_minute[0].volume_delta == 10
