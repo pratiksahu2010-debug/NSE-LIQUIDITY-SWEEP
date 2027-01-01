@@ -57,11 +57,11 @@ def test_opening_range_only_usable_after_all_configured_minutes_are_present():
     engine.register("1001", 0.05)
     engine.on_minute(bar(at(9, 15), 101, 99, 100, 0, 0.0,
                             "partial", ("volume_baseline_unavailable",)))
-    for i in range(1, 5):
+    for i in range(1, 10):
         engine.on_minute(bar(at(9, 15) + timedelta(minutes=i), 101, 99, 100, 100, 0.1))
     # The clean price-only opening bar remains valid for OR construction, but
-    # the actual sweep minute still needs good flow quality.
-    event = engine.on_minute(bar(at(9, 20), 102, 98, 100.5, 300, -0.5))
+    # RVOL still requires five prior good-volume minutes.
+    event = engine.on_minute(bar(at(9, 25), 102, 98, 100.5, 300, -0.5))
     assert event is not None
     assert event.side == "PUT"
     assert event.source == "opening_range_high"
