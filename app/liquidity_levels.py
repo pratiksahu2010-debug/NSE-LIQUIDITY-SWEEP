@@ -200,17 +200,24 @@ class LiquidityLevelEngine:
         if state is None:
             self.stats["unknown_token"] += 1
             return None
+        unsafe = {"feed_gap", "out_of_order", "volume_reset"}
         if (bar.start.tzinfo is None or bar.end != bar.start + timedelta(minutes=1)
-                or bar.flow_quality != "good" or bar.high is None or bar.low is None
-                or bar.close is None or bar.volume_delta <= 0 or bar.cvd_proxy_ratio is None):
+                or bar.high is None or bar.low is None or bar.close is None
+                or unsafe.intersection(bar.reasons)):
             self.stats["ineligible_minute"] += 1
             return None
         rows = state.bars
         if rows and bar.start <= rows[-1].start:
             self.stats["duplicate_or_out_of_order_minutes"] += 1
             return None
+        # Keep clean price-only minutes for pivots/opening range even if the
+        # volume baseline was unavailable. They can never qualify as a sweep.
         rows.append(bar)
         self._invalidate_active(bar.token, bar, state.tick_size)
+        if (bar.flow_quality != "good" or bar.volume_delta <= 0
+                or bar.cvd_proxy_ratio is None):
+            self.stats["ineligible_minute"] += 1
+            return None
         if len(rows) < self.rvol_lookback + 1:
             self.stats["sweep_history_warming"] += 1
             return None

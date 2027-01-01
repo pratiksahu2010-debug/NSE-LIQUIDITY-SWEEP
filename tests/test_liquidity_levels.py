@@ -55,7 +55,12 @@ def test_previous_day_low_bullish_sweep_requires_reclaim_and_positive_flow():
 def test_opening_range_only_usable_after_all_configured_minutes_are_present():
     engine = make_engine(opening_range_minutes=5)
     engine.register("1001", 0.05)
-    warm(engine, at(9, 15))
+    engine.on_minute(bar(at(9, 15), 101, 99, 100, 0, 0.0,
+                            "partial", ("volume_baseline_unavailable",)))
+    for i in range(1, 5):
+        engine.on_minute(bar(at(9, 15) + timedelta(minutes=i), 101, 99, 100, 100, 0.1))
+    # The clean price-only opening bar remains valid for OR construction, but
+    # the actual sweep minute still needs good flow quality.
     event = engine.on_minute(bar(at(9, 20), 102, 98, 100.5, 300, -0.5))
     assert event is not None
     assert event.side == "PUT"
