@@ -273,11 +273,10 @@ class Service:
     def _complete(self, bars: dict, token: str) -> list:
         now = self.clock.now()
         contract = self.names.get(token)
-        if contract is None:
-            return []
         out = []
         for start, bar in bars.items():
-            session = self.cal.session(start.date(), contract.instrument_type, contract.expiry)
+            session = (self.cal.session(start.date(), contract.instrument_type, contract.expiry)
+                       if contract else self.cal.session(start.date()))
             if session and session[0] <= start < session[1] and start + BUCKET <= now:
                 out.append((start, bar))
         return sorted(out)
