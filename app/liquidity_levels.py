@@ -143,6 +143,10 @@ class LiquidityLevelEngine:
     def _confirmed_pivots(self, rows: list[MinuteBar]):
         highs, lows, n = [], [], self.pivot
         for i in range(n, len(rows) - n):
+            window = rows[i-n:i+n+1]
+            if any(window[j+1].start - window[j].start != timedelta(minutes=1)
+                   for j in range(len(window)-1)):
+                continue
             left, right = rows[i-n:i], rows[i+1:i+n+1]
             if any(b.high is None or b.low is None for b in (*left, *right)):
                 continue
@@ -188,9 +192,15 @@ class LiquidityLevelEngine:
         broken = ((bar.low is not None and bar.low < event.extreme - 2*tick)
                   if event.side == "CALL" else
                   (bar.high is not None and bar.high > event.extreme + 2*tick))
+        reclaim_lost = ((bar.close is not None and bar.close <= event.level)
+                        if event.side == "CALL" else
+                        (bar.close is not None and bar.close >= event.level))
         if broken:
             self.active.pop(token, None)
             self.stats["sweep_invalidated"] += 1
+        elif reclaim_lost:
+            self.active.pop(token, None)
+            self.stats["sweep_reclaim_lost"] += 1
         elif age > self.expiry:
             self.active.pop(token, None)
             self.stats["sweep_expired"] += 1
@@ -221,11 +231,14 @@ class LiquidityLevelEngine:
         if len(rows) < self.rvol_lookback + 1:
             self.stats["sweep_history_warming"] += 1
             return None
-        prior_volumes = [b.volume_delta for b in list(rows)[:-1]
-                         if b.flow_quality == "good"][-self.rvol_lookback:]
-        if len(prior_volumes) < self.rvol_lookback:
+        prior_bars = list(rows)[:-1][-self.rvol_lookback:]
+        if (len(prior_bars) < self.rvol_lookback
+                or any(b.flow_quality != "good" for b in prior_bars)
+                or any(prior_bars[i+1].start - prior_bars[i].start != timedelta(minutes=1)
+                       for i in range(len(prior_bars)-1))):
             self.stats["sweep_volume_history_incomplete"] += 1
             return None
+        prior_volumes = [b.volume_delta for b in prior_bars]
         average = sum(prior_volumes) / len(prior_volumes)
         relative_volume = bar.volume_delta / average if average > 0 else 0.0
         if relative_volume < self.min_rvol:

@@ -10,7 +10,9 @@
 - Corrected 1m OHLC so every valid price update contributes to OHLC even when cumulative volume does not change. Flow still uses cumulative-volume deltas only.
 
 ## Causality
-- Swing pivots require completed left/right bars; the current candidate bar is excluded.
+- Swing pivots require completed, consecutive 1m left/right bars; the current candidate bar is excluded.
+- RVOL requires the preceding configured number of consecutive good 1m bars. Missing minutes or partial volume history fail closed.
+- An active sweep is invalidated if the swept extreme is broken or price closes back through the reclaimed level.
 - Equal-level clusters use confirmed pivots from the preceding 60 minutes.
 - PDH/PDL use the latest completed prior trading date, never current-day extrema.
 - Opening range requires all configured minutes and is unavailable before its completion.

@@ -134,3 +134,17 @@ def test_config_phase2_settings_are_validated_and_load_from_environment():
     assert cfg.liquidity_1m_opening_range_minutes == 10
     assert cfg.liquidity_1m_rvol_lookback == 15
     assert cfg.liquidity_1m_sweep_expiry_minutes == 12
+
+
+def test_active_sweep_invalidates_when_reclaim_level_is_lost():
+    engine = make_engine()
+    engine.register("1001", 0.05)
+    prior = at(9, 15).replace(year=2026, month=12, day=31)
+    engine.on_5m_bar("1001", prior, 110, 90)
+    warm(engine, at(9, 15))
+    event = engine.on_minute(bar(at(9, 20), 91, 89, 90.5, 300, 0.5))
+    assert event is not None
+    # Close back below the reclaimed PDL without taking out the sweep low.
+    engine.on_minute(bar(at(9, 21), 90.4, 89.8, 89.9, 100, -0.1))
+    assert "1001" not in engine.active
+    assert engine.stats["sweep_reclaim_lost"] == 1
