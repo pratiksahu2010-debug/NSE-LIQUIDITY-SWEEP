@@ -87,11 +87,9 @@ class MinuteEngine:
     def mark_gap(self, since_ms: int):
         since = datetime.fromtimestamp(since_ms / 1000, IST)
         for state in self.tokens.values():
-            touched = False
             for bucket in state.buckets.values():
                 if bucket.start + MINUTE > since:
                     bucket.reasons.add("feed_gap")
-                    touched = True
             state.gap_pending = True
 
     @staticmethod
