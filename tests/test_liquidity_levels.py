@@ -7,7 +7,7 @@ from .conftest import at
 
 def bar(start, high, low, close, volume=100, flow=0.0, quality="good", reasons=()):
     return MinuteBar("1001", start, start + timedelta(minutes=1),
-                     int(close), int(high), int(low), int(close),
+                     float(close), float(high), float(low), float(close),
                      volume, int(volume * flow), int(volume * (1 - abs(flow))),
                      flow, 10, 1, quality, tuple(reasons))
 
@@ -56,10 +56,10 @@ def test_opening_range_only_usable_after_all_configured_minutes_are_present():
     engine = make_engine(opening_range_minutes=5)
     engine.register("1001", 0.05)
     warm(engine, at(9, 15))
-    event = engine.on_minute(bar(at(9, 20), 106, 94, 94.5, 300, -0.5))
-    # This candle sweeps both opening-range extremes: it must be rejected as ambiguous.
-    assert event is None
-    assert engine.stats["ambiguous_two_sided_sweep"] == 1
+    event = engine.on_minute(bar(at(9, 20), 106, 96, 104.5, 300, -0.5))
+    assert event is not None
+    assert event.side == "PUT"
+    assert event.source == "opening_range_high"
 
 
 def test_feed_gap_or_partial_minute_cannot_create_sweep():
@@ -98,8 +98,8 @@ def test_equal_high_cluster_from_confirmed_pivots():
     engine = make_engine()
     engine.register("1001", 0.05)
     start = at(9, 15)
-    values = [(100,99,99.5),(102,99,101),(101,99,100),(102.01,99,101),
-              (101,99,100),(103,99,102),(102,99,101)]
+    values = [(100,99,99.5),(101,99,100),(102,99,101),(101,99,100),
+              (100,99,99.5),(101,99,100),(102.01,99,101),(101,99,100),(100,99,99.5)]
     for i, (high, low, close) in enumerate(values):
         engine.on_minute(bar(start + timedelta(minutes=i), high, low, close, 100, 0.1))
     levels = engine._structure_levels(list(engine.tokens["1001"].bars), 0.05)

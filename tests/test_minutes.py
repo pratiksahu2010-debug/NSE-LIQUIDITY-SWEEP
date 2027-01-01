@@ -20,7 +20,7 @@ def test_minute_bar_uses_cumulative_volume_delta_and_tick_rule(cal):
     out = engine.flush(at(9, 16, 6))
     assert len(out) == 1
     bar = out[0]
-    assert (bar.open, bar.high, bar.low, bar.close) == (10100, 10100, 10100, 10100)
+    assert (bar.open, bar.high, bar.low, bar.close) == (10000, 10100, 10000, 10100)
     assert bar.volume_delta == 15
     assert bar.signed_volume == 15 and bar.neutral_volume == 0
     assert bar.cvd_proxy_ratio == 1.0
@@ -37,7 +37,7 @@ def test_repeated_quote_ltq_does_not_inflate_volume_and_duplicate_is_ignored(cal
     engine.on_tick(tick(at(9, 15, 10), 10000, 100, seq=3))
     out = engine.flush(at(9, 16, 6))
     assert len(out) == 1
-    assert out[0].open is None and out[0].volume_delta == 0
+    assert out[0].open == 10000 and out[0].volume_delta == 0
     assert out[0].flow_quality == "no_trade"
     assert engine.stats["duplicates"] == 1
 

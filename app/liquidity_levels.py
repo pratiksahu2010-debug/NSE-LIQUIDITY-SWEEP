@@ -232,7 +232,7 @@ class LiquidityLevelEngine:
                           float(bar.close) * self.penetration_bps / 10_000)
         bullish, bearish = [], []
         for level in levels:
-            if level.observed_at >= bar.start:
+            if level.observed_at > bar.start:
                 continue
             if (level.side == "support" and float(bar.low) < level.price - penetration
                     and float(bar.close) > level.price and flow >= self.min_flow):
