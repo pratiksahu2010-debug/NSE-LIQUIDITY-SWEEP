@@ -92,7 +92,7 @@ class MinuteEngine:
                 if bucket.start + MINUTE > since:
                     bucket.reasons.add("feed_gap")
                     touched = True
-            state.gap_pending = state.gap_pending or not touched
+            state.gap_pending = True
 
     @staticmethod
     def _add_price(bucket: _Minute, tick: Tick):

@@ -1,8 +1,6 @@
 from datetime import date
 
 from app.candles_1m import MinuteEngine
-from app.clock import ROOT, Calendar
-
 from .conftest import at, tick
 
 
