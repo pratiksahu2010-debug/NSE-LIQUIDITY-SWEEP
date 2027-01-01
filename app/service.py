@@ -15,6 +15,7 @@ from .feed import Feed
 from .instruments import load_universe, parse_futures, resolve, tradingview_url
 from .ledger import SignalLedger
 from .liquidity import LiquiditySweepEngine
+from .liquidity_levels import LiquidityLevelEngine
 from .strategy import Exit, Signal, Strategy, Trade
 from .telegram import Telegram
 
@@ -33,6 +34,16 @@ class Service:
         self.engine = CandleEngine(self.cal, cfg.grace_s)
         self.minute_engine = MinuteEngine(self.cal, cfg.grace_s)
         self.minute_history: dict[str, deque] = {}
+        self.levels = LiquidityLevelEngine(
+            equal_tolerance_bps=cfg.liquidity_1m_equal_tolerance_bps,
+            penetration_bps=cfg.liquidity_1m_sweep_penetration_bps,
+            opening_range_minutes=cfg.liquidity_1m_opening_range_minutes,
+            rvol_lookback=cfg.liquidity_1m_rvol_lookback,
+            min_rvol=cfg.liquidity_min_rvol,
+            min_flow_ratio=cfg.liquidity_min_cvd_ratio,
+            sweep_expiry_minutes=cfg.liquidity_1m_sweep_expiry_minutes,
+            pivot=cfg.liquidity_pivot_bars)
+        self.latest_sweeps: dict[str, object] = {}
         self.strategy = Strategy(cfg)
         self.liquidity = LiquiditySweepEngine(
             lookback=cfg.liquidity_lookback_bars,
@@ -105,6 +116,8 @@ class Service:
         result = self.strategy.add(token, items, self.clock.now(), self.eligible(token, newest))
         # Hybrid engine evaluates each newly finalized live 5m bar; history warm-up
         # is intentionally not allowed to emit retrospective alerts.
+        for bar_start, (_o, high, low, _close, _volume) in items:
+            self.levels.on_5m_bar(token, bar_start, high, low)
         if live and token in self.warmed and items:
             if isinstance(result, Signal):
                 result = None  # do not mix legacy EMA/VWAP entries with the selected hybrid engine
@@ -248,6 +261,8 @@ class Service:
                 self.day = now.date()
                 self.strategy.new_day()
                 self.liquidity.reset_session()
+                self.levels.reset_session()
+                self.latest_sweeps.clear()
                 self.ledger.active_trades(now.date())
                 self.sent_per_bar.clear()
                 self.pending.clear()
@@ -260,6 +275,10 @@ class Service:
             for minute in self.minute_engine.flush(now):
                 history = self.minute_history.setdefault(minute.token, deque(maxlen=120))
                 history.append(minute)
+                event = self.levels.on_minute(minute)
+                if event:
+                    self.latest_sweeps[minute.token] = event
+                    self.stats["liquidity_1m_sweeps_detected"] += 1
             self.dispatch()
             if self.feed.in_session():
                 for token in list(self.strategy.trades):
@@ -305,6 +324,7 @@ class Service:
             history_items = [(s, o / 100, h / 100, low / 100, c / 100, v)
                              for s, (o, h, low, c, v) in bars]
             self.liquidity.warmup(token, history_items)
+            self.levels.warmup(token, history_items)
         left = self.pending.get(token, {})
         for s in holes:
             if s in left:
@@ -344,9 +364,13 @@ class Service:
         for c in found.values():
             self.engine.register(c.token, c.underlying, c.symbol, c.expiry, c.instrument_type)
             self.minute_engine.register(c.token, c.instrument_type, c.expiry)
+            self.levels.register(c.token, c.tick_size)
         tokens = set(self.names)
         self.engine.retain(tokens)
         self.minute_engine.retain(tokens)
+        self.levels.retain(tokens)
+        self.latest_sweeps = {token: event for token, event in self.latest_sweeps.items()
+                              if token in tokens}
         self.minute_history = {token: bars for token, bars in self.minute_history.items()
                                if token in tokens}
         self.strategy.retain(tokens)
@@ -456,6 +480,12 @@ class Service:
                     "one_minute_bars": len(minute_bars),
                     "last_minute_start": last_minute.start.isoformat() if last_minute else None,
                     "minute_flow_quality": last_minute.flow_quality if last_minute else None,
+                    "active_sweep": (
+                        {"side": self.levels.active[token].side,
+                         "source": self.levels.active[token].source,
+                         "level": self.levels.active[token].level,
+                         "bar_start": self.levels.active[token].bar_start.isoformat()}
+                        if token in self.levels.active else None),
                 }
             counts[item["status"]] += 1
             symbols.append(item)

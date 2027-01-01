@@ -80,6 +80,12 @@ class Config:
     liquidity_min_cvd_ratio: float = 0.03
     liquidity_max_stop_atr: float = 2.50
     liquidity_stop_buffer_atr: float = 0.10
+    # Phase 2: 1m liquidity-level and sweep qualification.
+    liquidity_1m_equal_tolerance_bps: float = 3.0
+    liquidity_1m_sweep_penetration_bps: float = 1.0
+    liquidity_1m_opening_range_minutes: int = 15
+    liquidity_1m_rvol_lookback: int = 20
+    liquidity_1m_sweep_expiry_minutes: int = 15
 
     def __post_init__(self):
         if self.port < 1 or self.port > 65535:
@@ -102,6 +108,15 @@ class Config:
             raise ValueError("invalid liquidity volume/CVD threshold")
         if self.liquidity_max_stop_atr <= 0 or self.liquidity_stop_buffer_atr < 0:
             raise ValueError("invalid liquidity stop configuration")
+        if (not 0 < self.liquidity_1m_equal_tolerance_bps <= 25
+                or not 0 < self.liquidity_1m_sweep_penetration_bps <= 25):
+            raise ValueError("invalid 1m liquidity tolerance/penetration")
+        if not 5 <= self.liquidity_1m_opening_range_minutes <= 60:
+            raise ValueError("opening range minutes must be between 5 and 60")
+        if not 5 <= self.liquidity_1m_rvol_lookback <= 60:
+            raise ValueError("1m RVOL lookback must be between 5 and 60")
+        if not 5 <= self.liquidity_1m_sweep_expiry_minutes <= 30:
+            raise ValueError("1m sweep expiry must be between 5 and 30")
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Config":

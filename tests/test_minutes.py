@@ -105,3 +105,16 @@ def test_feed_fans_out_same_ticks_to_minute_analytics_and_existing_5m_engine(cfg
     one_minute = minute_engine.flush(at(9, 16, 6))
     assert len(five_minute) == 1 and five_minute[0].volume == 10
     assert len(one_minute) == 1 and one_minute[0].volume_delta == 10
+
+
+
+def test_minute_ohlc_tracks_price_updates_without_volume_increment(cal):
+    engine = make_engine(cal)
+    engine.on_tick(tick(at(9, 14, 59), 10000, 100, seq=1))
+    engine.on_tick(tick(at(9, 15, 2), 10000, 100, seq=2))
+    engine.on_tick(tick(at(9, 15, 10), 10200, 100, seq=3))
+    engine.on_tick(tick(at(9, 15, 20), 9900, 100, seq=4))
+    out = engine.flush(at(9, 16, 6))
+    assert len(out) == 1
+    assert (out[0].open, out[0].high, out[0].low, out[0].close) == (10000, 10200, 9900, 9900)
+    assert out[0].flow_quality == "no_trade"

@@ -161,6 +161,9 @@ class MinuteEngine:
             self.stats["out_of_order"] += 1
             return
 
+        # Price OHLC includes every valid exchange-time price update; cumulative
+        # volume deltas are tracked independently for flow estimation.
+        self._add_price(bucket, tick)
         if state.last_volume is None:
             bucket.reasons.add("volume_baseline_unavailable")
             self.stats["baseline_unavailable"] += 1
