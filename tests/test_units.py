@@ -31,10 +31,15 @@ def test_request_shape():
                  "params": {"mode": 2, "tokenList": [{"exchangeType": 2, "tokens": ["1", "2"]}]}}
 
 
-def test_calendar_77_buckets_and_holiday(cal):
-    assert len(cal.buckets(DAY)) == 77
-    assert cal.bucket(at(15, 39, 59)) == at(15, 35)
-    assert cal.bucket(at(15, 40)) is None and cal.bucket(at(9, 14, 59)) is None
+def test_calendar_contract_specific_expiry_sessions_and_holiday(cal):
+    assert len(cal.buckets(DAY)) == 78
+    assert cal.bucket(at(15, 44, 59)) == at(15, 40)
+    assert cal.bucket(at(15, 45)) is None
+    # Only the expiring index derivative has the earlier 15:30 cutoff.
+    assert len(cal.buckets(DAY, "FUTIDX", DAY)) == 75
+    assert cal.bucket(at(15, 29, 59), "FUTIDX", DAY) == at(15, 25)
+    assert cal.bucket(at(15, 30), "FUTIDX", DAY) is None
+    assert len(cal.buckets(DAY, "FUTSTK", DAY)) == 78 and cal.bucket(at(9, 14, 59)) is None
     assert cal.session(date(2027, 1, 26)) is None and cal.session(date(2027, 1, 9)) is None
     assert cal.session(date(2028, 1, 3)) is None  # uncovered year is not guessed
 

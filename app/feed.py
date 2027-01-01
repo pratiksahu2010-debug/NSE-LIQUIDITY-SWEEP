@@ -35,10 +35,11 @@ class Sub:
 
 
 class Feed:
-    def __init__(self, cfg, broker, clock, calendar, engine, on_candles, on_event, url=protocol.URL, on_tick=None):
+    def __init__(self, cfg, broker, clock, calendar, engine, on_candles, on_event,
+                 url=protocol.URL, on_tick=None, on_gap=None):
         self.cfg, self.broker, self.clock, self.cal, self.engine = cfg, broker, clock, calendar, engine
         self.on_candles, self.on_event, self.url = on_candles, on_event, url
-        self.on_tick = on_tick
+        self.on_tick, self.on_gap = on_tick, on_gap
         self.queue: asyncio.Queue = asyncio.Queue(cfg.queue_size)
         self.subs: dict[str, Sub] = {}
         self.state = "STARTING"
@@ -88,7 +89,14 @@ class Feed:
             self.engine.live_since = None
             return
         open_ms = int(self.cal.session(self.clock.now().date())[0].timestamp() * 1000)
-        self.engine.mark_gap(max(int(self.last_data * 1000) or open_ms, open_ms))
+        since_ms = max(int(self.last_data * 1000) or open_ms, open_ms)
+        self.engine.mark_gap(since_ms)
+        if self.on_gap:
+            try:
+                self.on_gap(since_ms)
+            except Exception:
+                self.stats["gap_callback_errors"] += 1
+                log.exception("tick analytics gap callback failed")
 
     def drain(self):
         while not self.queue.empty():

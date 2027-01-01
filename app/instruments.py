@@ -36,6 +36,7 @@ class Contract:
     expiry: date
     lot_size: int
     tick_size: float  # rupees
+    instrument_type: str = "FUTSTK"
 
 
 def load_universe(path: str | Path, size: int = 100) -> list[str]:
@@ -93,7 +94,8 @@ def resolve(rows: list[dict], universe: list[str], today: date, rollover_days: i
         except (KeyError, ValueError, ArithmeticError):
             errors[name] = "invalid token/symbol/lot/tick in master row"
             continue
-        found[name] = Contract(name, token, symbol, "NFO", nearest, lot, tick)
+        found[name] = Contract(name, token, symbol, "NFO", nearest, lot, tick,
+                               str(r.get("instrumenttype", "FUTSTK")))
     tokens = [c.token for c in found.values()]
     for name, c in list(found.items()):
         if tokens.count(c.token) > 1:

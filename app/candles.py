@@ -88,6 +88,7 @@ class _Token:
     underlying: str
     symbol: str
     expiry: date
+    instrument_type: str = "FUTSTK"
     day: date | None = None
     last_ts: int = 0
     last_cum: int | None = None
@@ -107,10 +108,11 @@ class CandleEngine:
         self.live_since: int | None = None  # ms at which the current feed was subscribed
         self.latest: dict[str, Candle] = {}
 
-    def register(self, token: str, underlying: str, symbol: str, expiry: date):
+    def register(self, token: str, underlying: str, symbol: str, expiry: date,
+                 instrument_type: str = "FUTSTK"):
         t = self.tokens.get(token)
-        if t is None or t.expiry != expiry:
-            self.tokens[token] = _Token(underlying, symbol, expiry)
+        if t is None or t.expiry != expiry or t.instrument_type != instrument_type:
+            self.tokens[token] = _Token(underlying, symbol, expiry, instrument_type)
 
     def retain(self, tokens: set[str]):
         for tok in set(self.tokens) - tokens:
@@ -154,12 +156,12 @@ class CandleEngine:
             self.stats["future_timestamp"] += 1
             return []
         ts = datetime.fromtimestamp(tick.exch_ts / 1000, IST)
-        session = self.cal.session(ts.date())
+        session = self.cal.session(ts.date(), t.instrument_type, t.expiry)
         if not session or (t.day and ts.date() < t.day):
             self.stats["out_of_session"] += 1
             return []
         self._roll(t, ts.date())
-        start = self.cal.bucket(ts)
+        start = self.cal.bucket(ts, t.instrument_type, t.expiry)
         if start is None:
             self.stats["out_of_session"] += 1
             if ts < session[0]:  # pre-open volume becomes the baseline
@@ -234,11 +236,11 @@ class CandleEngine:
         still arriving at its end; a socket can be dead for a while before anyone notices.
         """
         out: list[Candle] = []
-        session = self.cal.session(now.date())
-        if not session:
-            return out
-        buckets = self.cal.buckets(now.date())
         for token, t in self.tokens.items():
+            session = self.cal.session(now.date(), t.instrument_type, t.expiry)
+            if not session:
+                continue
+            buckets = self.cal.buckets(now.date(), t.instrument_type, t.expiry)
             self._roll(t, now.date())
             while t.pointer < len(buckets):
                 start = buckets[t.pointer]

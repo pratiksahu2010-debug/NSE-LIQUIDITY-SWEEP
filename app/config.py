@@ -17,7 +17,7 @@ class Config:
     universe_file: str = str(ROOT / "config/universe.txt")
     calendar_file: str = str(ROOT / "config/nse_calendar.json")
     session_open: str = "09:15"
-    session_close: str = "15:40"
+    session_close: str = "15:45"
     port: int = 10000
     universe_size: int = 100
     rollover_days: int = 0
