@@ -56,7 +56,7 @@ def test_opening_range_only_usable_after_all_configured_minutes_are_present():
     engine = make_engine(opening_range_minutes=5)
     engine.register("1001", 0.05)
     warm(engine, at(9, 15))
-    event = engine.on_minute(bar(at(9, 20), 106, 96, 104.5, 300, -0.5))
+    event = engine.on_minute(bar(at(9, 20), 102, 98, 100.5, 300, -0.5))
     assert event is not None
     assert event.side == "PUT"
     assert event.source == "opening_range_high"

@@ -126,7 +126,11 @@ class LiquidityLevelEngine:
         opening = [b for b in rows if b.start in expected_set]
         if len(opening) != self.opening_minutes:
             return []
-        if any(b.high is None or b.low is None or b.reasons for b in opening):
+        # Opening-range price structure does not require a volume baseline,
+        # but any known feed/order/volume-reset gap makes the range unreliable.
+        unsafe = {"feed_gap", "out_of_order", "volume_reset"}
+        if any(b.high is None or b.low is None or unsafe.intersection(b.reasons)
+               for b in opening):
             return []
         if rows[-1].start < expected[-1]:
             return []
