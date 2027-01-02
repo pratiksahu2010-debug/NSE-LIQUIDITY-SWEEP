@@ -143,8 +143,6 @@ def test_readiness_is_degraded_until_mapping_and_warmup(cfg):
 
 @pytest.mark.asyncio
 async def test_history_auth_failure_backs_off_once_for_all_symbols(cfg, monkeypatch):
-    from datetime import timedelta
-    import pytest
     from app.broker import AuthError
     from app.service import Service
     from .conftest import clock_at
