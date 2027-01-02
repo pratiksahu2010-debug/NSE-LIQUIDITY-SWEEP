@@ -376,8 +376,12 @@ class Service:
         orphaned = self.ledger.recovery_count()
         if orphaned:
             out.append(f"unverified prior-session trades archived: {orphaned}; review before relying on signals")
-        if self.stats["active_contract_metadata_missing"]:
-            out.append("active trade contract metadata missing; old contract cannot be monitored")
+        unmonitored_trades = set(self.strategy.trades) - set(self.names)
+        if unmonitored_trades:
+            out.append(
+                f"active trade contract metadata missing for {len(unmonitored_trades)} token(s); "
+                "old contract cannot be monitored"
+            )
         late = self.clock.time() - self.started > 600
         required_tokens = {c.token for c in self.contracts.values()}
         warmed_required = len(required_tokens & self.warmed)
