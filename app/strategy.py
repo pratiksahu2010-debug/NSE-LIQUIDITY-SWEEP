@@ -29,7 +29,7 @@ class Signal:
     trend_efficiency: float = 0.0
     ema_gap_atr: float = 0.0
     quality_score: float = 0.0
-    quality_breakdown: dict[str, float] | None = None
+    quality_breakdown: dict[str, float | str] | None = None
     entry_engine: str = "legacy"
     cvd_delta: float | None = None
     cvd_ratio: float | None = None
@@ -417,7 +417,7 @@ class Strategy:
                       relative_volume=candidate.relative_volume,
                       volume_classification=candidate.volume_classification,
                       volume_score=min(10, int(candidate.relative_volume * 2)),
-                      market_regime="trend_confirmed",
+                      market_regime="chop_filter_passed",
                       quality_score=candidate.quality_score,
                       quality_breakdown=candidate.details,
                       entry_engine=candidate.engine)
