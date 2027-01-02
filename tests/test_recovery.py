@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+import pytest
+
 from app.indicators import Snap
 from app.instruments import Contract
 from app.service import Service
@@ -136,3 +138,56 @@ def test_readiness_is_degraded_until_mapping_and_warmup(cfg):
     errors = service.errors()
     assert any("warm-up incomplete: 0/1" in item for item in errors)
     service.ledger.close()
+
+
+
+@pytest.mark.asyncio
+async def test_history_auth_failure_backs_off_once_for_all_symbols(cfg, monkeypatch):
+    from app.broker import AuthError
+    from app.service import Service
+    from .conftest import clock_at
+
+    class Broker:
+        failures = 1
+        last_error = "login rejected"
+
+        @staticmethod
+        def redact(value):
+            return value
+
+    class Telegram:
+        error = None
+
+    service = Service(cfg, clock=clock_at(at(10, 0)), broker=Broker(), telegram=Telegram())
+    service.names = {"A": object(), "B": object(), "C": object()}
+    attempts = []
+
+    async def failed_load(token):
+        attempts.append(token)
+        raise AuthError("login rejected")
+
+    class StopLoop(Exception):
+        pass
+
+    async def stop_sleep(_):
+        raise StopLoop
+
+    monkeypatch.setattr(service, "load", failed_load)
+    monkeypatch.setattr("app.service.asyncio.sleep", stop_sleep)
+    with pytest.raises(StopLoop):
+        await service.history_loop()
+
+    assert attempts == ["A"]
+    retry_delay = (service.history_auth_retry_at - service.clock.now()).total_seconds()
+    assert 29.9 <= retry_delay <= 30.0
+    service.ledger.close()
+
+
+def test_health_classifier_recognizes_current_history_and_recovery_messages():
+    from app.web import _error_item
+
+    assert _error_item("history RELIANCE: timeout")["code"] == "HISTORY_ERROR"
+    assert _error_item("instrument master: download failed")["code"] == "INSTRUMENT_MASTER_ERROR"
+    assert _error_item("unverified prior-session trades archived: 1")["code"] == (
+        "UNVERIFIED_PRIOR_SESSION_TRADES"
+    )

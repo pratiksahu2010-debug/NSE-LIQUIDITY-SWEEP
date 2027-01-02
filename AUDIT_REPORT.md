@@ -1,6 +1,6 @@
 # Current code audit — 5-minute Squeeze Breakout + Volume Impulse
 
-Audit branch: `fix/runtime-lifecycle-recovery`
+Audit branch: `fix/final-runtime-audit`
 Base: `main`
 Scope: static review of the current source, service lifecycle, feed, candle builder, strategy,
 ledger, broker history adapter, configuration, tests and Render manifest.
@@ -35,6 +35,9 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Retired-contract cleanup | After an explicit exit, an old contract subscription and its candle/indicator state are released when the current mapped contract differs. |
 | Prior-session recovery | Active rows left from a prior date are archived in `trade_recovery` with their entry, stop, contract and reason before the active lock is cleared. They are surfaced as a health warning rather than silently deleted. |
 | Broker history parsing | Naive Angel One candle timestamps are interpreted as IST. Malformed rows are skipped individually; timestamps, OHLC and volume are validated before ingestion. |
+| History authentication recovery | A shared Angel One authentication failure now pauses the history worker once, rather than sleeping once per symbol and serially delaying the entire universe. |
+| Health diagnostics | Current instrument-master, per-symbol history and trade-recovery messages now map to explicit health components/codes. |
+| Alert content | Removed obsolete sweep/MSS/CVD fields from current Squeeze/Volume Impulse alerts. |
 | Configuration | Added finite-value, positive-range, cross-field, session-time, stop, volume, regime and boolean environment validation. |
 | Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. /health remains degraded until mapping and all current contracts are warmed; Render uses /ping as liveness. |
 | Live exit pricing | Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. A stale quote cannot be presented as a current observation. |
@@ -53,8 +56,9 @@ Regression tests were added for historical-exit suppression, active-trade retent
 
 ## Verification status
 
-The latest `main` CI run before this branch passed Ruff and 69 tests. The new regression tests and
-changes in this branch must pass a fresh GitHub Actions run before merging. A static source
+The recovery branch passed Ruff and 77 tests before the final follow-up changes. The current
+follow-up branch adds regression coverage for shared history-authentication backoff and health
+error classification. Its latest workflow must pass before merging. A static source
 review cannot substitute for a clean deployment or live feed test.
 
 ## Release position
