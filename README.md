@@ -26,7 +26,7 @@ The breakout requires:
 - Close in the top 25% of the candle range for CALL or bottom 25% for PUT.
 - Candle range no greater than 2.0x ATR.
 
-### Setup 3 — Volume Impulse
+### Setup 2 — Volume Impulse
 
 The close must break above the highest high or below the lowest low of the previous 20
 completed 5-minute candles. Confirmation requires:
@@ -59,7 +59,8 @@ Incremental, dependency-free indicators:
 - Wilder ATR(14), RSI(14), +DI/-DI and ADX(14)
 
 The service requires at least 600 completed 5-minute candles per futures contract before
-entry eligibility. It requests 28 calendar days of historical data; the service remains in
+entry eligibility. It requests 28 calendar days of historical data (within Angel One's
+published 100-day maximum for 5-minute requests); the service remains in
 history_warming/degraded state if the broker returns fewer than the configured minimum.
 History candles seed indicators only and are never dispatched as retrospective entries.
 The live entry decision occurs only after a finalized 5-minute candle and the existing
@@ -79,13 +80,14 @@ the bot does not select an option strike/expiry or execute orders.
 
 ## Deploy
 
-1. Push the feature branch and review its pull request before merging.
-2. Render → New → Blueprint using render.yaml; run one instance.
+1. Use the merged `main` branch as the deployment source.
+2. Render → New → Blueprint using `render.yaml`; keep one instance.
 3. Set ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PASSWORD, ANGEL_TOTP_SECRET,
-   TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
-4. Check /health and /symbols. Do not treat a connected socket as entry-ready: each contract
-   must report at least 600 completed bars and live finalized-candle evaluation.
-5. Paper trade and validate before relying on alerts.
+   TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Render's environment settings.
+4. Confirm the service starts with `python -m app.main` and `/health` becomes healthy.
+5. Check `/symbols`: each contract must be mapped, subscribed, warmed with at least 600
+   completed 5-minute candles, and receiving finalized-candle evaluations.
+6. Paper trade and validate before relying on alerts.
 
 ## Endpoints
 
