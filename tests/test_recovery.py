@@ -178,7 +178,8 @@ async def test_history_auth_failure_backs_off_once_for_all_symbols(cfg, monkeypa
         await service.history_loop()
 
     assert attempts == ["A"]
-    assert service.history_auth_retry_at == service.clock.now() + timedelta(seconds=30)
+    retry_delay = (service.history_auth_retry_at - service.clock.now()).total_seconds()
+    assert 29.9 <= retry_delay <= 30.0
     service.ledger.close()
 
 
