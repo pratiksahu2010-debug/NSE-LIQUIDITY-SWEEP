@@ -31,7 +31,7 @@ class Snap:
 
     @property
     def ready(self) -> bool:
-        return None not in (self.ema21, self.ema50, self.ema200, self.vwap, self.rsi, self.atr, self.adx, self.bb_upper, self.bb_lower)
+        return None not in (self.ema21, self.vwap, self.rsi, self.atr, self.adx)
 
 
 class _Smooth:
