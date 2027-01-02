@@ -49,7 +49,7 @@ class Config:
     time_stop_min: int = 60
     cooldown_min: int = 30
     fresh_s: float = 180.0
-    min_bars: int = 100
+    min_bars: int = 600
     entry_from: str = "09:30"
     entry_to: str = "14:45"
     square_off: str = "15:15"
@@ -80,6 +80,41 @@ class Config:
     liquidity_min_cvd_ratio: float = 0.03
     liquidity_max_stop_atr: float = 2.50
     liquidity_stop_buffer_atr: float = 0.10
+    # Selected 5-minute entry engines (all toggles are independently configurable).
+    entry_engines_enabled: bool = True
+    squeeze_enabled: bool = True
+    volume_impulse_enabled: bool = True
+    setup_volume_lookback: int = 20
+    squeeze_min_bars: int = 5
+    squeeze_recent_bars: int = 3
+    squeeze_require_recent: bool = True
+    squeeze_width_reference_bars: int = 20
+    squeeze_width_max_pct: float = 0.04
+    squeeze_width_median_ratio: float = 0.80
+    squeeze_volume_multiple: float = 2.0
+    squeeze_filter_volume: bool = True
+    squeeze_filter_vwap: bool = True
+    squeeze_filter_ema200: bool = True
+    squeeze_filter_di: bool = True
+    squeeze_filter_close_position: bool = True
+    squeeze_filter_range: bool = True
+    impulse_lookback_bars: int = 20
+    impulse_volume_lookback: int = 20
+    impulse_volume_multiple: float = 1.8
+    impulse_min_body_ratio: float = 0.60
+    impulse_adx_min: float = 20.0
+    impulse_filter_candle: bool = True
+    impulse_filter_volume: bool = True
+    impulse_filter_vwap: bool = True
+    impulse_filter_ema_stack: bool = True
+    impulse_filter_adx: bool = True
+    impulse_filter_di: bool = True
+    impulse_filter_range: bool = True
+    setup_max_range_atr: float = 2.0
+    chop_filter_enabled: bool = True
+    chop_lookback_bars: int = 20
+    chop_sideways_efficiency_max: float = 0.20
+    chop_sideways_ema_gap_atr_max: float = 0.15
 
     def __post_init__(self):
         if self.port < 1 or self.port > 65535:
@@ -88,6 +123,18 @@ class Config:
             raise ValueError("universe_size must be positive and queue_size >= 100")
         if self.tick_s <= 0 or self.grace_s < 0 or self.stale_s <= 0:
             raise ValueError("invalid feed timing configuration")
+        if self.min_bars < 600:
+            raise ValueError("MIN_BARS must be >= 600 for the selected engines")
+        if self.squeeze_min_bars < 5 or self.squeeze_recent_bars < 1:
+            raise ValueError("squeeze requires at least 5 bars and a positive recency window")
+        if self.setup_volume_lookback < 3 or self.impulse_lookback_bars < 5 or self.impulse_volume_lookback < 3:
+            raise ValueError("invalid setup volume/breakout lookback")
+        if not 0 < self.squeeze_volume_multiple or not 0 < self.impulse_volume_multiple:
+            raise ValueError("volume multiples must be positive")
+        if not 0 < self.impulse_min_body_ratio <= 1 or self.setup_max_range_atr <= 0:
+            raise ValueError("invalid candle/range filter configuration")
+        if self.chop_lookback_bars < 4 or not 0 <= self.chop_sideways_efficiency_max < 1:
+            raise ValueError("invalid choppy-market filter configuration")
         if self.liquidity_lookback_bars < 8:
             raise ValueError("LIQUIDITY_LOOKBACK_BARS must be >= 8")
         if self.liquidity_pivot_bars < 1 or self.liquidity_pivot_bars * 2 + 3 > self.liquidity_lookback_bars:
