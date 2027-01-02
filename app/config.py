@@ -131,6 +131,10 @@ class Config:
             raise ValueError("invalid setup volume/breakout lookback")
         if not 0 < self.squeeze_volume_multiple or not 0 < self.impulse_volume_multiple:
             raise ValueError("volume multiples must be positive")
+        if self.squeeze_width_reference_bars < 5 or not 0 < self.squeeze_width_max_pct or not 0 < self.squeeze_width_median_ratio:
+            raise ValueError("invalid squeeze-width configuration")
+        if not 0 <= self.chop_sideways_ema_gap_atr_max:
+            raise ValueError("invalid choppy-market EMA-gap threshold")
         if not 0 < self.impulse_min_body_ratio <= 1 or self.setup_max_range_atr <= 0:
             raise ValueError("invalid candle/range filter configuration")
         if self.chop_lookback_bars < 4 or not 0 <= self.chop_sideways_efficiency_max < 1:
