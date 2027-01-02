@@ -78,6 +78,44 @@ No target ladder is added or silently changed by this entry-engine replacement. 
 version's existing trade manager remains authoritative for exits. Futures prices are shown;
 the bot does not select an option strike/expiry or execute orders.
 
+## Backtesting
+
+The repository includes a deterministic backtest runner that reuses the production
+5-minute entry engines, initial stop logic, and existing candle-close trade manager.
+It accepts timestamped OHLCV data and supports multiple symbols in one file.
+
+CSV format (timestamps are candle-start times; include an explicit timezone where possible):
+
+```csv
+timestamp,open,high,low,close,volume,symbol
+2027-01-04T09:15:00+05:30,100,102,99,101,125000,RELIANCE
+```
+
+Run locally:
+
+```bash
+python -m app.backtest path/to/5m_ohlcv.csv --output backtest-report.json
+```
+
+Optional estimated costs are specified per side:
+
+```bash
+python -m app.backtest path/to/5m_ohlcv.csv --cost-bps 3 --slippage-bps 2
+```
+
+The report includes overall and per-engine win rate, net points per underlying unit,
+expectancy in initial-risk R, profit factor, drawdown, assumptions, and individual trades.
+Defaults are 3 bps transaction costs plus 2 bps slippage per side. These are placeholders:
+replace them with actual brokerage, statutory charges, bid/ask spread and instrument-specific
+slippage before interpreting results. It models one underlying unit, not contract lot sizes.
+
+Use at least 600 completed 5-minute bars per symbol to satisfy production warm-up. Use
+chronological, survivorship-aware data with correct futures contract rolls and NSE sessions.
+Split development, validation and untouched out-of-sample periods by date; never tune on the
+out-of-sample segment. This runner does not fetch data, infer missing candles, simulate order
+book fills, or establish profitability. Review trade logs and independently verify execution
+assumptions before paper trading.
+
 ## Deploy
 
 1. Use the merged `main` branch as the deployment source.
