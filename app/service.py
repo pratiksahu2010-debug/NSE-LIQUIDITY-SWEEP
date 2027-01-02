@@ -57,6 +57,7 @@ class Service:
         self.stats: Counter = Counter()
         self.mapping_error: str | None = None
         self.history_errors: dict[str, str] = {}
+        self.history_auth_retry_at: datetime | None = None
         self.day = self.clock.now().date()  # preserve any restored same-session active trade
         self.started = self.clock.time()
 
@@ -175,9 +176,6 @@ class Service:
                     f"Market filter: {s.market_regime}\n"
                     f"Setup score: {s.quality_score:.1f}/10 (ranking heuristic)\n"
                     f"Engine: {s.entry_engine}\n"
-                    + (f"Sweep {s.sweep_level:.2f} | MSS {s.mss_level:.2f} | "
-                       f"CVD proxy {s.cvd_delta:+.0f} ({s.cvd_ratio:+.1%})\n"
-                       if s.cvd_delta is not None and s.cvd_ratio is not None else "")
                     + f"5m candle closed {(bar + BUCKET):%H:%M}\n"
                     f"📊 TradingView: {tradingview_url(c.underlying)}")
                 delivery_key = self.ledger.reserve_entry(s, now, message, 300, symbol=c.underlying)
@@ -281,6 +279,11 @@ class Service:
     async def history_loop(self):
         while True:
             now = self.clock.now()
+            if self.history_auth_retry_at and now < self.history_auth_retry_at:
+                await asyncio.sleep(max(self.cfg.tick_s, min(
+                    30, (self.history_auth_retry_at - now).total_seconds())))
+                continue
+            self.history_auth_retry_at = None
             for token in list(self.names):
                 if self.retry_at.get(token, now) > self.clock.now():
                     continue
@@ -291,8 +294,12 @@ class Service:
                     self.history_errors.pop(token, None)
                     self.retry_at[token] = self.clock.now() + timedelta(seconds=30)
                 except AuthError as e:
+                    # Authentication is shared by every token. Back off once for
+                    # the whole history worker rather than sleeping once per symbol.
                     self.history_errors[token] = str(e)
-                    await asyncio.sleep(900 if self.broker.failures >= 3 else 30)
+                    delay = 900 if self.broker.failures >= 3 else 30
+                    self.history_auth_retry_at = self.clock.now() + timedelta(seconds=delay)
+                    break
                 except Exception as e:
                     self.history_errors[token] = self.broker.redact(f"{type(e).__name__}: {e}")
                     self.retry_at[token] = self.clock.now() + timedelta(seconds=60)
