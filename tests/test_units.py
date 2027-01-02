@@ -211,3 +211,24 @@ async def test_history_auth_error_codes_raise_shared_auth_error(cfg):
         await broker.candles("1001", at(9, 15), at(10, 0))
 
     assert broker._session is None
+
+
+
+def test_candle_finalization_uses_each_symbols_own_feed_freshness(engine):
+    engine.register("1002", "U002", "U00225JAN27FUT", date(2027, 1, 25))
+
+    engine.on_tick(tick(at(9, 15, 10), 100, 10, token="1001"))
+    engine.on_tick(tick(at(9, 19, 59), 101, 20, token="1001"))
+    engine.on_tick(tick(at(9, 15, 10), 200, 10, token="1002"))
+
+    alive = {
+        "1001": ms(at(9, 19, 59)) + 50,
+        "1002": ms(at(9, 15, 10)) + 50,
+    }
+    first = engine.flush(at(9, 20, 6), alive)
+    assert [(c.token, c.state) for c in first] == [("1001", FINALIZED)]
+
+    # A healthy feed for 1001 must not certify 1002's partial candle.
+    second = engine.flush(at(9, 20, 11), alive)
+    assert [(c.token, c.state) for c in second] == [("1002", REPAIR_PENDING)]
+    assert "feed_unconfirmed" in second[0].reasons

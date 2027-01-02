@@ -229,11 +229,13 @@ class CandleEngine:
         c.revision += 1
         return [c.copy()]
 
-    def flush(self, now: datetime, alive_ms: float | None = None) -> list[Candle]:
+    def flush(self, now: datetime, alive_ms: float | dict[str, float] | None = None) -> list[Candle]:
         """Advance candle states by wall clock; returns candles that need persisting.
 
-        alive_ms is when the feed last delivered any packet. A candle is only final if data was
-        still arriving at its end; a socket can be dead for a while before anyone notices.
+        alive_ms may be a per-token map of the last accepted packet time. A candle is only
+        final if that symbol's feed was still delivering data at its end; another symbol's
+        active feed must not certify a partial candle whose own feed has stalled. A scalar is
+        retained for the standalone candle-engine API and its existing unit tests.
         """
         out: list[Candle] = []
         for token, t in self.tokens.items():
@@ -260,7 +262,13 @@ class CandleEngine:
                         c.state = PROVISIONAL
                         out.append(c.copy())
                     break
-                unconfirmed = alive_ms is not None and alive_ms < (end.timestamp() - 2) * 1000
+                if isinstance(alive_ms, dict):
+                    token_alive_ms = alive_ms.get(token)
+                    unconfirmed = (token_alive_ms is None
+                                   or token_alive_ms < (end.timestamp() - 2) * 1000)
+                else:
+                    unconfirmed = (alive_ms is not None
+                                   and alive_ms < (end.timestamp() - 2) * 1000)
                 if unconfirmed and c and c.open is not None \
                         and (now - end).total_seconds() < max(self.grace, 10):
                     break  # give a quiet feed a moment before judging
