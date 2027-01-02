@@ -70,16 +70,6 @@ class Config:
     regime_sideways_ema_gap_atr_max: float = 0.15
     regime_trending_efficiency_min: float = 0.35
     regime_trending_ema_gap_atr_min: float = 0.20
-    # Liquidity sweep + tick-rule CVD proxy + 5m MSS engine.
-    liquidity_lookback_bars: int = 20
-    liquidity_pivot_bars: int = 2
-    liquidity_sweep_atr: float = 0.10
-    liquidity_mss_buffer_atr: float = 0.05
-    liquidity_mss_max_wait: int = 3
-    liquidity_min_rvol: float = 1.20
-    liquidity_min_cvd_ratio: float = 0.03
-    liquidity_max_stop_atr: float = 2.50
-    liquidity_stop_buffer_atr: float = 0.10
     # Selected 5-minute entry engines (all toggles are independently configurable).
     entry_engines_enabled: bool = True
     squeeze_enabled: bool = True
@@ -139,20 +129,6 @@ class Config:
             raise ValueError("invalid candle/range filter configuration")
         if self.chop_lookback_bars < 4 or not 0 <= self.chop_sideways_efficiency_max < 1:
             raise ValueError("invalid choppy-market filter configuration")
-        if self.liquidity_lookback_bars < 8:
-            raise ValueError("LIQUIDITY_LOOKBACK_BARS must be >= 8")
-        if self.liquidity_pivot_bars < 1 or self.liquidity_pivot_bars * 2 + 3 > self.liquidity_lookback_bars:
-            raise ValueError("LIQUIDITY_PIVOT_BARS does not fit lookback")
-        if not 0 < self.liquidity_sweep_atr <= 1:
-            raise ValueError("LIQUIDITY_SWEEP_ATR must be in (0, 1]")
-        if not 0 <= self.liquidity_mss_buffer_atr <= 1:
-            raise ValueError("LIQUIDITY_MSS_BUFFER_ATR must be in [0, 1]")
-        if not 1 <= self.liquidity_mss_max_wait <= 10:
-            raise ValueError("LIQUIDITY_MSS_MAX_WAIT must be between 1 and 10")
-        if self.liquidity_min_rvol <= 0 or not 0 <= self.liquidity_min_cvd_ratio < 1:
-            raise ValueError("invalid liquidity volume/CVD threshold")
-        if self.liquidity_max_stop_atr <= 0 or self.liquidity_stop_buffer_atr < 0:
-            raise ValueError("invalid liquidity stop configuration")
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Config":
