@@ -17,7 +17,7 @@ from .strategy import Exit, Signal, Strategy, Trade
 from .telegram import Telegram
 
 log = logging.getLogger("service")
-WARMUP_DAYS = 20  # enough sessions to retrieve the required 600 completed 5-minute bars
+WARMUP_DAYS = 28  # enough sessions to retrieve the required 600 completed 5-minute bars
 CANDIDATE_COLLECTION_WINDOW = timedelta(seconds=2)
 MAX_DISPATCH_LATENESS = timedelta(seconds=2)
 
