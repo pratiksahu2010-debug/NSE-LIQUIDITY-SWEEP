@@ -55,7 +55,9 @@ def _squeeze_recent(prior_snaps,cfg):
     n,recent=cfg.squeeze_min_bars,cfg.squeeze_recent_bars
     if len(prior_snaps)<n: return False
     flags=[]
-    for i,s in enumerate(prior_snaps):
+    offset=max(0,len(prior_snaps)-(n+recent))
+    for i in range(offset,len(prior_snaps)):
+        s=prior_snaps[i]
         if not _valid(getattr(s,"bb_width",None)) or not _valid(getattr(s,"bb_mid",None)) or not s.bb_mid:
             flags.append(False); continue
         hist=[float(x.bb_width) for x in prior_snaps[:i] if _valid(getattr(x,"bb_width",None))]
