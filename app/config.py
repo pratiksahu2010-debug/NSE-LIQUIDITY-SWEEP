@@ -140,8 +140,7 @@ class Config:
             "stale_s": self.stale_s, "verify_s": self.verify_s,
             "dead_feed_s": self.dead_feed_s, "ping_s": self.ping_s,
             "pong_timeout_s": self.pong_timeout_s, "backoff_base_s": self.backoff_base_s,
-            "backoff_max_s": self.backoff_max_s, "history_spacing_s": self.history_spacing_s,
-            "history_lag_s": self.history_lag_s, "tick_s": self.tick_s,
+            "backoff_max_s": self.backoff_max_s, "tick_s": self.tick_s,
             "fresh_s": self.fresh_s, "stop_atr": self.stop_atr,
             "max_stop_atr": self.max_stop_atr, "trail_atr": self.trail_atr,
             "max_extension_atr": self.max_extension_atr,
@@ -153,8 +152,9 @@ class Config:
                    if not isfinite(float(value)) or float(value) <= 0]
         if invalid:
             raise ValueError("configuration values must be finite and positive: " + ", ".join(invalid))
-        if self.grace_s < 0 or not isfinite(self.grace_s):
-            raise ValueError("GRACE_S must be finite and non-negative")
+        if (self.grace_s < 0 or not isfinite(self.grace_s)
+                or self.history_spacing_s < 0 or self.history_lag_s < 0):
+            raise ValueError("grace, history spacing and history lag must be finite and non-negative")
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("BACKOFF_MAX_S must be >= BACKOFF_BASE_S")
         if self.history_per_hour > 5000:
