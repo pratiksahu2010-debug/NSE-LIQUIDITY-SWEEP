@@ -178,3 +178,36 @@ def test_p3_volume_thresholds_load_from_environment():
     assert cfg.volume_good_relative == 1.3
     assert cfg.volume_strong_relative == 1.5
     assert cfg.volume_very_high_relative == 2.0
+
+
+
+@pytest.mark.asyncio
+async def test_history_auth_error_codes_raise_shared_auth_error(cfg):
+    from app.broker import AuthError, Broker, Session
+    from .conftest import at, clock_at
+
+    class Response:
+        status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+        async def json(self, content_type=None):
+            return {"status": False, "errorcode": "AG8001"}
+
+    class HTTP:
+        def post(self, *args, **kwargs):
+            return Response()
+
+    clock = clock_at(at(10, 0))
+    broker = Broker(cfg, clock)
+    broker.http = HTTP()
+    broker._session = Session("jwt", "feed", clock.now().date())
+
+    with pytest.raises(AuthError, match="history session rejected: AG8001"):
+        await broker.candles("1001", at(9, 15), at(10, 0))
+
+    assert broker._session is None

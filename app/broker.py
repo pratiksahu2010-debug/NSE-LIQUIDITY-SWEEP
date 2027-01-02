@@ -159,6 +159,9 @@ class Broker:
             code = (data or {}).get("errorcode")
             if code in AUTH_CODES:
                 self.invalidate()
+                # Propagate authentication as a shared-session failure so the
+                # history worker backs off once for all symbols, not once/token.
+                raise AuthError(f"history session rejected: {code}")
             raise BrokerError(f"history error {code}")
         out = {}
         for row in data.get("data") or []:
