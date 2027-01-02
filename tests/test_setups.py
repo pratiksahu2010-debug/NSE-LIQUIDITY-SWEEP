@@ -55,6 +55,7 @@ def test_squeeze_breakout_requires_recent_five_bar_squeeze_and_all_gates():
     for s in snaps[-5:]:
         s.bb_width = 0.5
     prev = snaps[-1]
+    prev.bb_upper = 102.0
     current = _snap(
         start=prev.start + timedelta(minutes=5), open=101.0, high=102.4,
         low=100.8, close=102.2, bb_upper=101.8, bb_lower=98.2,
@@ -74,12 +75,12 @@ def test_volume_impulse_uses_prior_twenty_breakout_and_rising_adx():
         s.adx = 20.0
     snaps[-3].adx = 19.0
     current = _snap(
-        open=100.9, high=102.3, low=100.8, close=102.1,
+        open=100.9, high=102.6, low=100.8, close=102.5,
         ema9=102.0, ema21=101.5, ema50=101.0, vwap=101.2,
         adx=25.0, pdi=32.0, mdi=9.0, atr=1.0,
     )
     candidate = EntryEngines(cfg).evaluate(current, snaps[-1], bars, snaps,
-                                           (100.9, 102.3, 100.8, 102.1, 200.0))
+                                           (100.9, 102.6, 100.8, 102.5, 200.0))
     assert candidate is not None
     assert candidate.engine == "volume_impulse"
     assert candidate.side == "CALL"
