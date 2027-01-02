@@ -109,6 +109,10 @@ class Config:
     chop_sideways_ema_gap_atr_max: float = 0.15
 
     def __post_init__(self):
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if isinstance(value, float) and not isfinite(value):
+                raise ValueError(f"{item.name.upper()} must be finite")
         if self.port < 1 or self.port > 65535:
             raise ValueError("PORT must be between 1 and 65535")
         if self.universe_size < 1 or self.queue_size < 100:
@@ -161,6 +165,18 @@ class Config:
             raise ValueError("invalid swing-stop configuration")
         if self.max_stop_atr < self.stop_atr:
             raise ValueError("MAX_STOP_ATR must be >= STOP_ATR")
+        if (not 0 < self.entry_min_body_ratio <= 1
+                or not 0 < self.entry_max_opposing_wick_to_body <= 2
+                or not 0.5 < self.entry_close_position <= 1):
+            raise ValueError("invalid entry candle-quality thresholds")
+        if (not 0 < self.volume_min_relative <= 1
+                or not 1 <= self.volume_good_relative < self.volume_strong_relative
+                or not self.volume_strong_relative < self.volume_very_high_relative):
+            raise ValueError("invalid relative-volume thresholds")
+        if (self.regime_lookback_bars < 4
+                or not 0 <= self.regime_sideways_efficiency_max < self.regime_trending_efficiency_min <= 1
+                or not 0 <= self.regime_sideways_ema_gap_atr_max < self.regime_trending_ema_gap_atr_min):
+            raise ValueError("invalid market-regime thresholds")
         if self.squeeze_width_max_pct >= 1 or self.squeeze_width_median_ratio >= 1:
             raise ValueError("squeeze width thresholds must be below 1")
         if not 0 <= self.chop_sideways_ema_gap_atr_max:
