@@ -35,7 +35,7 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Retired-contract cleanup | After an explicit exit, an old contract subscription and its candle/indicator state are released when the current mapped contract differs. |
 | Prior-session recovery | Active rows left from a prior date are archived in `trade_recovery` with their entry, stop, contract and reason before the active lock is cleared. They are surfaced as a health warning rather than silently deleted. |
 | Broker history parsing | Naive Angel One candle timestamps are interpreted as IST. Malformed rows are skipped individually; timestamps, OHLC and volume are validated before ingestion. |
-| History authentication recovery | A shared Angel One authentication failure now pauses the history worker once, rather than sleeping once per symbol and serially delaying the entire universe. |
+| History authentication recovery | HTTP 401 and Angel One JSON authentication error codes now propagate as AuthError, invalidating the shared session and pausing the history worker once instead of retrying each symbol and repeatedly attempting login. |
 | Health diagnostics | Current instrument-master, per-symbol history and trade-recovery messages now map to explicit health components/codes. |
 | Alert content | Removed obsolete sweep/MSS/CVD fields from current Squeeze/Volume Impulse alerts. |
 | Configuration | Added finite-value, positive-range, cross-field, session-time, stop, volume, regime and boolean environment validation. |
@@ -56,7 +56,7 @@ Regression tests cover historical-exit suppression, active-trade retention, prio
 
 ## Verification status
 
-The latest main-branch baseline passed Ruff and 80 tests. This follow-up adds a regression
+The latest main-branch baseline passed Ruff and 80 tests. This follow-up also tests Angel One JSON authentication-code handling. This follow-up adds a regression
 asserting that a unique but out-of-order tick cannot enter the 5-minute candle queue. The
 follow-up workflow must pass before merge. This verifies the automated suite, not a live
 broker/Telegram session. A static source review cannot substitute for a clean deployment or live feed test.
