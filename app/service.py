@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections import Counter, deque
+from collections import Counter
 from datetime import datetime, timedelta
 
 from . import protocol
@@ -83,13 +83,13 @@ class Service:
         newest = max(s for s, _ in items)
         prior_trade = self.strategy.trades.get(token)
         prior_stop = prior_trade.stop if prior_trade else None
-        result = self.strategy.add(token, items, self.clock.now(), self.eligible(token, newest))
+        result = self.strategy.add(token, items, self.clock.now(), live and self.eligible(token, newest))
         if live:
             state = self.evaluation.setdefault(token, {"count": 0})
             state["count"] += 1
             state["bar_start"] = newest.isoformat()
             state["evaluated_at"] = self.clock.now().isoformat()
-        if isinstance(result, Signal):
+        if isinstance(result, Signal) and live:
             self.queue_candidate(result)
         elif result:
             self.send_exit(result)
@@ -249,9 +249,6 @@ class Service:
         self.warmed.add(token)
         if bars:
             self.on_bars(token, bars)
-            # Seed confirmed price structure, but never replay historical signals.
-            history_items = [(s, o / 100, h / 100, low / 100, c / 100, v)
-                             for s, (o, h, low, c, v) in bars]
         left = self.pending.get(token, {})
         for s in holes:
             if s in left:
