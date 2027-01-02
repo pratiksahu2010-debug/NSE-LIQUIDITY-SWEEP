@@ -158,11 +158,10 @@ class Service:
                 message = (
                     f"{icon} {s.side} ({opt}) {c.underlying}\n"
                     f"Fut {c.symbol}: {s.price:.2f}\nStop (fut): {s.stop:.2f}\n"
-                    f"EMA9/21 {x.ema9:.2f}/{x.ema21:.2f} | VWAP {x.vwap:.2f}\n"
+                    f"EMA9/21/50/200 {x.ema9:.2f}/{x.ema21:.2f}/{x.ema50:.2f}/{x.ema200:.2f} | VWAP {x.vwap:.2f}\\n"
                     f"RSI {x.rsi:.0f} | ADX {x.adx:.0f} | +DI {x.pdi:.0f} -DI {x.mdi:.0f}\n"
                     f"Volume RVOL {s.relative_volume:.2f}x ({s.volume_classification})\n"
-                    f"Volume trend: {'increasing' if s.volume_increasing else 'not increasing'}\n"
-                    f"Market regime: {s.market_regime} | Efficiency {s.trend_efficiency:.2f} | EMA gap {s.ema_gap_atr:.2f} ATR\n"
+                    f"Market filter: {s.market_regime}\\n"
                     f"Setup score: {s.quality_score:.1f}/10 (ranking heuristic)\n"
                     f"Engine: {s.entry_engine}\n"
                     + (f"Sweep {s.sweep_level:.2f} | MSS {s.mss_level:.2f} | "
