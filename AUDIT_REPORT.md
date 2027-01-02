@@ -40,7 +40,7 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Alert content | Removed obsolete sweep/MSS/CVD fields from current Squeeze/Volume Impulse alerts. |
 | Configuration | Added finite-value, positive-range, cross-field, session-time, stop, volume, regime and boolean environment validation. |
 | Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. /health remains degraded until mapping and all current contracts are warmed; Render uses /ping as liveness. |
-| Live exit pricing | Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. A stale quote cannot be presented as a current observation. |
+| Live exit pricing | Duplicate, stale, out-of-order-old and excessively future-dated exchange packets cannot refresh the per-symbol quote age or overwrite its LTP. Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. |
 
 Regression tests were added for historical-exit suppression, active-trade retention through mapping cleanup, and prior-session trade archival.
 
@@ -56,9 +56,9 @@ Regression tests were added for historical-exit suppression, active-trade retent
 
 ## Verification status
 
-The recovery branch passed Ruff and 77 tests before the final follow-up changes. The current
-follow-up branch adds regression coverage for shared history-authentication backoff and health
-error classification. Its latest workflow must pass before merging. A static source
+The recovery changes passed Ruff and 77 tests. The follow-up branch adds regression coverage
+for shared history-authentication backoff, health error classification, and stale/duplicate/
+out-of-order/future quote handling. Its latest workflow must pass before merging. A static source
 review cannot substitute for a clean deployment or live feed test.
 
 ## Release position
