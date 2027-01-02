@@ -262,9 +262,13 @@ class CandleEngine:
                         c.state = PROVISIONAL
                         out.append(c.copy())
                     break
-                token_alive_ms = alive_ms.get(token) if isinstance(alive_ms, dict) else alive_ms
-                unconfirmed = (token_alive_ms is None
-                               or token_alive_ms < (end.timestamp() - 2) * 1000)
+                if isinstance(alive_ms, dict):
+                    token_alive_ms = alive_ms.get(token)
+                    unconfirmed = (token_alive_ms is None
+                                   or token_alive_ms < (end.timestamp() - 2) * 1000)
+                else:
+                    unconfirmed = (alive_ms is not None
+                                   and alive_ms < (end.timestamp() - 2) * 1000)
                 if unconfirmed and c and c.open is not None \
                         and (now - end).total_seconds() < max(self.grace, 10):
                     break  # give a quiet feed a moment before judging
