@@ -92,7 +92,7 @@ def _squeeze(s,prev,prior,prior_snaps,bar,cfg):
     if cfg.squeeze_require_recent and not _squeeze_recent(prior_snaps,cfg): return None
     shape=_shape(s)
     if shape is None: return None
-    body,pos,rng=shape
+    _,pos,rng=shape
     r=_rvol(prior,bar[4],cfg.setup_volume_lookback)
     if r is None: return None
     side="CALL" if s.close>s.bb_upper and prev.close<=prev.bb_upper else (
