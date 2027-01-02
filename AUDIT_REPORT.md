@@ -40,7 +40,7 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Alert content | Removed obsolete sweep/MSS/CVD fields from current Squeeze/Volume Impulse alerts. |
 | Configuration | Added finite-value, positive-range, cross-field, session-time, stop, volume, regime and boolean environment validation. |
 | Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. /health remains degraded until mapping and all current contracts are warmed; Render uses /ping as liveness. |
-| Live exit pricing | Duplicate, stale, out-of-order-old and excessively future-dated exchange packets cannot refresh the per-symbol quote age or overwrite its LTP. Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. |
+| Live exit pricing | Duplicate, stale, out-of-order-old and excessively future-dated exchange packets cannot refresh the per-symbol quote age or overwrite its LTP. Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. Candle finalization also uses accepted market-data freshness rather than raw packet activity. |
 
 Regression tests were added for historical-exit suppression, active-trade retention through mapping cleanup, and prior-session trade archival.
 
