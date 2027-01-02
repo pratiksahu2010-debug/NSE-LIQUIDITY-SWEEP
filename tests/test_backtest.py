@@ -5,7 +5,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.backtest import load_bars, run_backtest
-from app.config import Config
 
 IST = ZoneInfo("Asia/Kolkata")
 
