@@ -1,7 +1,7 @@
 # Current code audit — 5-minute Squeeze Breakout + Volume Impulse
 
-Audit branch: `fix/final-runtime-audit`
-Base: `main`
+Applied to `main`.
+Base architecture: 5-minute-only Squeeze Breakout + Volume Impulse.
 Scope: static review of the current source, service lifecycle, feed, candle builder, strategy,
 ledger, broker history adapter, configuration, tests and Render manifest.
 
@@ -25,7 +25,7 @@ Angel One REST authentication and instrument master
 There is no 1-minute or 15-minute entry/context pipeline. Entry evaluation is based on
 finalized 5-minute candles. The bot is signal-only and does not place broker orders.
 
-## Fixes in this branch
+## Fixes applied to main
 
 | Area | Change |
 |---|---|
@@ -42,7 +42,7 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. /health remains degraded until mapping and all current contracts are warmed; Render uses /ping as liveness. |
 | Live exit pricing | Duplicate, stale, out-of-order-old and excessively future-dated exchange packets cannot refresh the per-symbol quote age or overwrite its LTP. Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. Candle finalization also uses accepted market-data freshness rather than raw packet activity. |
 
-Regression tests were added for historical-exit suppression, active-trade retention through mapping cleanup, and prior-session trade archival.
+Regression tests cover historical-exit suppression, active-trade retention, prior-session archival, contract rollover subscription, configuration validation, history-authentication backoff, health classification, and duplicate/stale/out-of-order/future quote handling.
 
 ## Important limitations still requiring user-side setup or live verification
 
@@ -56,13 +56,12 @@ Regression tests were added for historical-exit suppression, active-trade retent
 
 ## Verification status
 
-The recovery changes passed Ruff and 77 tests. The follow-up branch adds regression coverage
-for shared history-authentication backoff, health error classification, and stale/duplicate/
-out-of-order/future quote handling. Its latest workflow must pass before merging. A static source
-review cannot substitute for a clean deployment or live feed test.
+The latest main-branch workflow on commit `ed48f501d99abd41615b9d5d5697a86b86374feb`
+passed Ruff and all 80 tests. This verifies the automated suite, not a live broker/Telegram
+session. A static source review cannot substitute for a clean deployment or live feed test.
 
 ## Release position
 
-This branch addresses the lifecycle/data-integrity defects identified in the audit. Do not
+The merged changes address the lifecycle/data-integrity defects identified in the audit. Do not
 describe the service as production-certified until branch CI passes, durable ledger storage is
 configured, the calendar is current, and controlled broker/Telegram integration checks succeed.
