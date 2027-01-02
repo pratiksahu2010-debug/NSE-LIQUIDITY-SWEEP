@@ -116,6 +116,8 @@ def run_backtest(groups: dict[str, list[Bar]], cfg: Config, cost_bps: float = 3.
     latest: dict[str, Bar] = {}
 
     timeline = sorted((bar.start, symbol, bar) for symbol, rows in groups.items() for bar in rows)
+    last_bar_of_day = {(symbol, bar.start.date()): bar.start
+                       for symbol, rows in groups.items() for bar in rows}
     for stamp, symbol, bar in timeline:
         token = symbol
         now = stamp + BAR + timedelta(seconds=6)
@@ -134,6 +136,16 @@ def run_backtest(groups: dict[str, list[Bar]], cfg: Config, cost_bps: float = 3.
             if exit_event:
                 item = pending.pop(token)
                 closed.append(_trade_record(symbol, item[0], exit_event, now, cost_bps, slippage_bps))
+        # Never carry a simulated position across a missing overnight session close.
+        if token in pending and last_bar_of_day[(token, stamp.date())] == stamp:
+            item = pending.pop(token)
+            strategy.trades.pop(token, None)
+            signal = item[0]
+            exit_event = Exit(token, signal.side, bar.values[3], signal.price,
+                              "session_end_last_available_close",
+                              int((now - item[1]).total_seconds() // 60),
+                              exit_source="last_available_session_close")
+            closed.append(_trade_record(symbol, signal, exit_event, now, cost_bps, slippage_bps))
 
     for token, (signal, opened_at) in list(pending.items()):
         bar = latest[token]
