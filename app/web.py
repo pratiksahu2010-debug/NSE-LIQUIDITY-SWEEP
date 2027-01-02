@@ -15,10 +15,16 @@ def _error_item(message: str) -> dict[str, str]:
         return {"component": "calendar", "code": "CALENDAR_UNAVAILABLE", "detail": message}
     if message.startswith("Angel One login:"):
         return {"component": "angel_one_auth", "code": "AUTHENTICATION_FAILED", "detail": message}
+    if message.startswith("instrument master:") or message == "instrument mapping not initialized":
+        return {"component": "instrument_mapping", "code": "INSTRUMENT_MASTER_ERROR", "detail": message}
     if message.startswith("unresolved symbols:"):
         return {"component": "instrument_mapping", "code": "UNRESOLVED_SYMBOLS", "detail": message}
-    if message.startswith("history:"):
+    if message.startswith("history "):
         return {"component": "historical_data", "code": "HISTORY_ERROR", "detail": message}
+    if message.startswith("active trade contract metadata missing"):
+        return {"component": "trade_recovery", "code": "ACTIVE_CONTRACT_UNMONITORED", "detail": message}
+    if message.startswith("unverified prior-session trades archived:"):
+        return {"component": "trade_recovery", "code": "UNVERIFIED_PRIOR_SESSION_TRADES", "detail": message}
     if message.startswith("warm-up incomplete:"):
         return {"component": "historical_data", "code": "WARMUP_INCOMPLETE", "detail": message}
     if message.startswith("websocket "):
