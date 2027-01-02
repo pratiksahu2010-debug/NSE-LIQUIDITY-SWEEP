@@ -55,7 +55,8 @@ class Service:
         self.sealed_candidate_bars: set[datetime] = set()
         self.sent_per_bar: Counter = Counter()
         self.stats: Counter = Counter()
-        self.history_error: str | None = None
+        self.mapping_error: str | None = None
+        self.history_errors: dict[str, str] = {}
         self.day = self.clock.now().date()  # preserve any restored same-session active trade
         self.started = self.clock.time()
 
@@ -286,13 +287,13 @@ class Service:
                     continue
                 try:
                     await self.load(token)
-                    self.history_error = None
+                    self.history_errors.pop(token, None)
                     self.retry_at[token] = self.clock.now() + timedelta(seconds=30)
                 except AuthError as e:
-                    self.history_error = str(e)
+                    self.history_errors[token] = str(e)
                     await asyncio.sleep(900 if self.broker.failures >= 3 else 30)
                 except Exception as e:
-                    self.history_error = self.broker.redact(f"{type(e).__name__}: {e}")
+                    self.history_errors[token] = self.broker.redact(f"{type(e).__name__}: {e}")
                     self.retry_at[token] = self.clock.now() + timedelta(seconds=60)
             await asyncio.sleep(max(self.cfg.tick_s, 2))
 
@@ -344,6 +345,7 @@ class Service:
         self.warmed &= tokens
         self.feed.set_tokens(list(self.names))
         self.mapping_at = self.clock.now()
+        self.mapping_error = None
 
     async def mapping_loop(self):
         while True:
@@ -354,7 +356,7 @@ class Service:
                 try:
                     await self.refresh_mapping()
                 except Exception as e:
-                    self.history_error = self.broker.redact(f"contract list: {type(e).__name__}: {e}")
+                    self.mapping_error = self.broker.redact(f"contract list: {type(e).__name__}: {e}")
                     await asyncio.sleep(120)
             await asyncio.sleep(max(self.cfg.tick_s, 30) if self.contracts else self.cfg.tick_s)
 
@@ -368,11 +370,17 @@ class Service:
             out.append(f"no NSE holiday calendar for {now.year}")
         if self.broker.failures:
             out.append(f"Angel One login: {self.broker.last_error}")
+        if not self.contracts and not self.mapping_error:
+            out.append("instrument mapping not initialized")
+        if self.mapping_error:
+            out.append(f"instrument master: {self.mapping_error}")
         if self.mapping_errors:
             out.append("unresolved symbols: " + "; ".join(
                 f"{name}: {self.mapping_errors[name]}" for name in sorted(self.mapping_errors)))
-        if self.history_error:
-            out.append(f"history: {self.history_error}")
+        for token, detail in sorted(self.history_errors.items()):
+            contract = self.names.get(token)
+            label = contract.underlying if contract else token
+            out.append(f"history {label}: {detail}")
         orphaned = self.ledger.recovery_count()
         if orphaned:
             out.append(f"unverified prior-session trades archived: {orphaned}; review before relying on signals")
@@ -382,11 +390,10 @@ class Service:
                 f"active trade contract metadata missing for {len(unmonitored_trades)} token(s); "
                 "old contract cannot be monitored"
             )
-        late = self.clock.time() - self.started > 600
         required_tokens = {c.token for c in self.contracts.values()}
         warmed_required = len(required_tokens & self.warmed)
-        if late and warmed_required < len(required_tokens or self.universe):
-            out.append(f"warm-up incomplete: {warmed_required}/{len(required_tokens or self.universe)}")
+        if required_tokens and warmed_required < len(required_tokens):
+            out.append(f"warm-up incomplete: {warmed_required}/{len(required_tokens)}")
         if f.in_session():
             if f.state != "HEALTHY":
                 out.append(f"websocket {f.state}: {f.last_error or 'waiting for data'}")
