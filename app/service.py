@@ -157,7 +157,11 @@ class Service:
                 if self.strategy.cooldown.get(s.token, now) > now:
                     self.stats["signals_cooldown_blocked"] += 1
                     continue
-                c, x = self.names[s.token], s.snap
+                c = self.names.get(s.token)
+                if c is None:
+                    self.stats["signals_missing_contract_metadata"] += 1
+                    continue
+                x = s.snap
                 ema50 = f"{x.ema50:.2f}" if x.ema50 is not None else "n/a"
                 ema200 = f"{x.ema200:.2f}" if x.ema200 is not None else "n/a"
                 icon, opt = ("🟢", "CE") if s.side == "CALL" else ("🔴", "PE")
@@ -364,8 +368,10 @@ class Service:
         if self.stats["active_contract_metadata_missing"]:
             out.append("active trade contract metadata missing; old contract cannot be monitored")
         late = self.clock.time() - self.started > 600
-        if late and len(self.warmed) < len(self.names or self.universe):
-            out.append(f"warm-up incomplete: {len(self.warmed)}/{len(self.universe)}")
+        required_tokens = {c.token for c in self.contracts.values()}
+        warmed_required = len(required_tokens & self.warmed)
+        if late and warmed_required < len(required_tokens or self.universe):
+            out.append(f"warm-up incomplete: {warmed_required}/{len(required_tokens or self.universe)}")
         if f.in_session():
             if f.state != "HEALTHY":
                 out.append(f"websocket {f.state}: {f.last_error or 'waiting for data'}")
@@ -384,7 +390,10 @@ class Service:
         """Per-underlying visibility: mapping, warm-up, live feed and last strategy evaluation."""
         now = self.clock.now()
         in_session = self.feed.in_session()
-        by_underlying = {c.underlying: (token, c) for token, c in self.names.items()}
+        # Status must describe the currently selected contract, not an older
+        # still-subscribed contract retained solely to manage an open trade.
+        by_underlying = {underlying: (contract.token, contract)
+                         for underlying, contract in self.contracts.items()}
         symbols = []
         counts: Counter = Counter()
         stale_cut_ms = self.clock.ms() - self.cfg.stale_s * 1000
@@ -441,7 +450,7 @@ class Service:
             symbols.append(item)
         return {
             "configured": len(self.universe),
-            "mapped": len(self.names),
+            "mapped": len(self.contracts),
             "warmed": len(self.warmed),
             "required_5m_bars": self.cfg.min_bars,
             "entry_engines_enabled": self.cfg.entry_engines_enabled,
