@@ -40,7 +40,7 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Alert content | Removed obsolete sweep/MSS/CVD fields from current Squeeze/Volume Impulse alerts. |
 | Configuration | Added finite-value, positive-range, cross-field, session-time, stop, volume, regime and boolean environment validation. |
 | Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. /health remains degraded until mapping and all current contracts are warmed; Render uses /ping as liveness. |
-| Live exit pricing | Duplicate, stale, out-of-order-old and excessively future-dated exchange packets cannot refresh the per-symbol quote age or overwrite its LTP. Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. Candle finalization also uses accepted market-data freshness rather than raw packet activity. |
+| Live exit pricing | Duplicate, stale, out-of-order-old and excessively future-dated exchange packets are rejected before candle ingestion; they cannot refresh the per-symbol quote age or overwrite its LTP. Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. Candle finalization also uses accepted market-data freshness rather than raw packet activity. |
 
 Regression tests cover historical-exit suppression, active-trade retention, prior-session archival, contract rollover subscription, configuration validation, history-authentication backoff, health classification, and duplicate/stale/out-of-order/future quote handling.
 
@@ -56,9 +56,10 @@ Regression tests cover historical-exit suppression, active-trade retention, prio
 
 ## Verification status
 
-The latest main-branch workflow on commit `ed48f501d99abd41615b9d5d5697a86b86374feb`
-passed Ruff and all 80 tests. This verifies the automated suite, not a live broker/Telegram
-session. A static source review cannot substitute for a clean deployment or live feed test.
+The latest main-branch baseline passed Ruff and 80 tests. This follow-up adds a regression
+asserting that a unique but out-of-order tick cannot enter the 5-minute candle queue. The
+follow-up workflow must pass before merge. This verifies the automated suite, not a live
+broker/Telegram session. A static source review cannot substitute for a clean deployment or live feed test.
 
 ## Release position
 
