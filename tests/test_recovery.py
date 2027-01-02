@@ -58,3 +58,22 @@ def test_ledger_retain_never_deletes_active_trade(tmp_path):
     ledger.retain({"NEW_TOKEN"})
     assert len(ledger.active_trades(at(10, 10).date())) == 1
     ledger.close()
+
+
+
+def test_config_rejects_non_boolean_environment_values():
+    import pytest
+    from app.config import Config
+
+    with pytest.raises(ValueError, match="must be a boolean"):
+        Config.from_env({"SQUEEZE_ENABLED": "sometimes"})
+
+
+def test_config_rejects_invalid_cross_field_risk_and_session_values():
+    import pytest
+    from app.config import Config
+
+    with pytest.raises(ValueError, match="MAX_STOP_ATR"):
+        Config(stop_atr=3.0, max_stop_atr=2.5)
+    with pytest.raises(ValueError, match="ordered"):
+        Config(entry_to="15:20", square_off="15:15")
