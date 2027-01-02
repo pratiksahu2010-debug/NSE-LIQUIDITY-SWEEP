@@ -7,7 +7,7 @@ services:
     numInstances: 1
     buildCommand: pip install -r requirements.txt
     startCommand: python -m app.main
-    healthCheckPath: /health
+    healthCheckPath: /ping
     envVars:
       - {key: PYTHON_VERSION, value: "3.12.8"}
       - {key: ANGEL_API_KEY, sync: false}

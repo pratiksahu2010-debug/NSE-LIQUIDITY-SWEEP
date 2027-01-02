@@ -11,7 +11,7 @@ from .broker import AuthError, Broker
 from .candles import FINALIZED, REPAIR_PENDING, CandleEngine
 from .clock import BUCKET, Calendar, Clock
 from .feed import Feed
-from .instruments import load_universe, parse_futures, resolve, tradingview_url
+from .instruments import Contract, load_universe, parse_futures, resolve, tradingview_url
 from .ledger import SignalLedger
 from .strategy import Exit, Signal, Strategy, Trade
 from .telegram import Telegram
@@ -31,7 +31,8 @@ class Service:
         self.engine = CandleEngine(self.cal, cfg.grace_s)
         self.strategy = Strategy(cfg)
         self.ledger = SignalLedger(cfg.ledger_path)
-        for row in self.ledger.active_trades(self.clock.now().date()):
+        self.restored_trade_rows = self.ledger.active_trades(self.clock.now().date())
+        for row in self.restored_trade_rows:
             self.strategy.trades[row["token"]] = Trade(
                 row["side"], row["entry"], row["stop"],
                 datetime.fromisoformat(row["opened_at"]), datetime.fromisoformat(row["bar_start"]))
@@ -54,7 +55,8 @@ class Service:
         self.sealed_candidate_bars: set[datetime] = set()
         self.sent_per_bar: Counter = Counter()
         self.stats: Counter = Counter()
-        self.history_error: str | None = None
+        self.mapping_error: str | None = None
+        self.history_errors: dict[str, str] = {}
         self.day = self.clock.now().date()  # preserve any restored same-session active trade
         self.started = self.clock.time()
 
@@ -83,7 +85,10 @@ class Service:
         newest = max(s for s, _ in items)
         prior_trade = self.strategy.trades.get(token)
         prior_stop = prior_trade.stop if prior_trade else None
-        result = self.strategy.add(token, items, self.clock.now(), live and self.eligible(token, newest))
+        result = self.strategy.add(
+            token, items, self.clock.now(), live and self.eligible(token, newest),
+            manage_trade=live,
+        )
         if live:
             state = self.evaluation.setdefault(token, {"count": 0})
             state["count"] += 1
@@ -153,7 +158,11 @@ class Service:
                 if self.strategy.cooldown.get(s.token, now) > now:
                     self.stats["signals_cooldown_blocked"] += 1
                     continue
-                c, x = self.names[s.token], s.snap
+                c = self.names.get(s.token)
+                if c is None:
+                    self.stats["signals_missing_contract_metadata"] += 1
+                    continue
+                x = s.snap
                 ema50 = f"{x.ema50:.2f}" if x.ema50 is not None else "n/a"
                 ema200 = f"{x.ema200:.2f}" if x.ema200 is not None else "n/a"
                 icon, opt = ("🟢", "CE") if s.side == "CALL" else ("🔴", "PE")
@@ -194,6 +203,17 @@ class Service:
         if delivery_key is None:
             delivery_key = f"exit:{e.token}:{e.side}:{e.entry:.4f}:{e.reason}"
         self.telegram.send(message, ttl=1800, key=delivery_key)
+        # Once the old-contract position is explicitly closed, release its
+        # temporary subscription and indicator state.
+        if c is not None:
+            current = self.contracts.get(c.underlying)
+            if current is not None and current.token != e.token:
+                self.names.pop(e.token, None)
+                self.engine.retain(set(self.names))
+                self.strategy.retain(set(self.names))
+                self.warmed.discard(e.token)
+                self.pending.pop(e.token, None)
+                self.feed.set_tokens(list(self.names))
 
     async def candle_loop(self):
         while True:
@@ -267,13 +287,13 @@ class Service:
                     continue
                 try:
                     await self.load(token)
-                    self.history_error = None
+                    self.history_errors.pop(token, None)
                     self.retry_at[token] = self.clock.now() + timedelta(seconds=30)
                 except AuthError as e:
-                    self.history_error = str(e)
+                    self.history_errors[token] = str(e)
                     await asyncio.sleep(900 if self.broker.failures >= 3 else 30)
                 except Exception as e:
-                    self.history_error = self.broker.redact(f"{type(e).__name__}: {e}")
+                    self.history_errors[token] = self.broker.redact(f"{type(e).__name__}: {e}")
                     self.retry_at[token] = self.clock.now() + timedelta(seconds=60)
             await asyncio.sleep(max(self.cfg.tick_s, 2))
 
@@ -285,16 +305,47 @@ class Service:
         if not found:
             raise ValueError("instrument master resolved no contracts")
         self.contracts, self.mapping_errors = found, errors
-        self.names = {c.token: c for c in found.values()}
-        for c in found.values():
+        previous_names = dict(self.names)
+        new_names = {c.token: c for c in found.values()}
+
+        # Keep an old futures contract subscribed while its trade is still open.
+        # A nearest-expiry refresh must never orphan an active position.
+        active_tokens = set(self.strategy.trades)
+        master_by_token = {str(row.get("token", "")): row for row in rows}
+        for token in active_tokens:
+            if token in new_names:
+                continue
+            contract = previous_names.get(token)
+            if contract is None:
+                row = master_by_token.get(token)
+                if row:
+                    try:
+                        expiry = datetime.strptime(str(row["expiry"]), "%d%b%Y").date()
+                        tick_size = float(row["tick_size"]) / 100.0
+                        contract = Contract(
+                            str(row.get("name", "")).upper(), token, str(row["symbol"]),
+                            "NFO", expiry, int(row["lotsize"]), tick_size,
+                            str(row.get("instrumenttype", "FUTSTK")),
+                        )
+                    except (KeyError, TypeError, ValueError, OverflowError):
+                        contract = None
+            if contract is not None:
+                new_names[token] = contract
+            else:
+                self.stats["active_contract_metadata_missing"] += 1
+
+        self.names = new_names
+        for c in self.names.values():
             self.engine.register(c.token, c.underlying, c.symbol, c.expiry, c.instrument_type)
         tokens = set(self.names)
         self.engine.retain(tokens)
         self.strategy.retain(tokens)
-        self.ledger.retain(tokens)
+        # The ledger owns trade identity and must not delete an open trade just
+        # because its token is no longer the nearest-expiry contract.
         self.warmed &= tokens
         self.feed.set_tokens(list(self.names))
         self.mapping_at = self.clock.now()
+        self.mapping_error = None
 
     async def mapping_loop(self):
         while True:
@@ -305,7 +356,7 @@ class Service:
                 try:
                     await self.refresh_mapping()
                 except Exception as e:
-                    self.history_error = self.broker.redact(f"contract list: {type(e).__name__}: {e}")
+                    self.mapping_error = self.broker.redact(f"contract list: {type(e).__name__}: {e}")
                     await asyncio.sleep(120)
             await asyncio.sleep(max(self.cfg.tick_s, 30) if self.contracts else self.cfg.tick_s)
 
@@ -319,14 +370,30 @@ class Service:
             out.append(f"no NSE holiday calendar for {now.year}")
         if self.broker.failures:
             out.append(f"Angel One login: {self.broker.last_error}")
+        if not self.contracts and not self.mapping_error:
+            out.append("instrument mapping not initialized")
+        if self.mapping_error:
+            out.append(f"instrument master: {self.mapping_error}")
         if self.mapping_errors:
             out.append("unresolved symbols: " + "; ".join(
                 f"{name}: {self.mapping_errors[name]}" for name in sorted(self.mapping_errors)))
-        if self.history_error:
-            out.append(f"history: {self.history_error}")
-        late = self.clock.time() - self.started > 600
-        if late and len(self.warmed) < len(self.names or self.universe):
-            out.append(f"warm-up incomplete: {len(self.warmed)}/{len(self.universe)}")
+        for token, detail in sorted(self.history_errors.items()):
+            contract = self.names.get(token)
+            label = contract.underlying if contract else token
+            out.append(f"history {label}: {detail}")
+        orphaned = self.ledger.recovery_count()
+        if orphaned:
+            out.append(f"unverified prior-session trades archived: {orphaned}; review before relying on signals")
+        unmonitored_trades = set(self.strategy.trades) - set(self.names)
+        if unmonitored_trades:
+            out.append(
+                f"active trade contract metadata missing for {len(unmonitored_trades)} token(s); "
+                "old contract cannot be monitored"
+            )
+        required_tokens = {c.token for c in self.contracts.values()}
+        warmed_required = len(required_tokens & self.warmed)
+        if required_tokens and warmed_required < len(required_tokens):
+            out.append(f"warm-up incomplete: {warmed_required}/{len(required_tokens)}")
         if f.in_session():
             if f.state != "HEALTHY":
                 out.append(f"websocket {f.state}: {f.last_error or 'waiting for data'}")
@@ -345,7 +412,10 @@ class Service:
         """Per-underlying visibility: mapping, warm-up, live feed and last strategy evaluation."""
         now = self.clock.now()
         in_session = self.feed.in_session()
-        by_underlying = {c.underlying: (token, c) for token, c in self.names.items()}
+        # Status must describe the currently selected contract, not an older
+        # still-subscribed contract retained solely to manage an open trade.
+        by_underlying = {underlying: (contract.token, contract)
+                         for underlying, contract in self.contracts.items()}
         symbols = []
         counts: Counter = Counter()
         stale_cut_ms = self.clock.ms() - self.cfg.stale_s * 1000
@@ -402,7 +472,7 @@ class Service:
             symbols.append(item)
         return {
             "configured": len(self.universe),
-            "mapped": len(self.names),
+            "mapped": len(self.contracts),
             "warmed": len(self.warmed),
             "required_5m_bars": self.cfg.min_bars,
             "entry_engines_enabled": self.cfg.entry_engines_enabled,

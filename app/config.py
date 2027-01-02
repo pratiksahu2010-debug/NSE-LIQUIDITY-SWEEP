@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from math import isfinite
+from datetime import time as dtime
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -107,6 +109,10 @@ class Config:
     chop_sideways_ema_gap_atr_max: float = 0.15
 
     def __post_init__(self):
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if isinstance(value, float) and not isfinite(value):
+                raise ValueError(f"{item.name.upper()} must be finite")
         if self.port < 1 or self.port > 65535:
             raise ValueError("PORT must be between 1 and 65535")
         if self.universe_size < 1 or self.queue_size < 100:
@@ -130,6 +136,68 @@ class Config:
         if self.chop_lookback_bars < 4 or not 0 <= self.chop_sideways_efficiency_max < 1:
             raise ValueError("invalid choppy-market filter configuration")
 
+        positive = {
+            "stale_s": self.stale_s, "verify_s": self.verify_s,
+            "dead_feed_s": self.dead_feed_s, "ping_s": self.ping_s,
+            "pong_timeout_s": self.pong_timeout_s, "backoff_base_s": self.backoff_base_s,
+            "backoff_max_s": self.backoff_max_s, "tick_s": self.tick_s,
+            "fresh_s": self.fresh_s, "stop_atr": self.stop_atr,
+            "max_stop_atr": self.max_stop_atr, "trail_atr": self.trail_atr,
+            "max_extension_atr": self.max_extension_atr,
+            "time_stop_min": self.time_stop_min, "cooldown_min": self.cooldown_min,
+            "max_signals_per_bar": self.max_signals_per_bar,
+            "history_per_hour": self.history_per_hour,
+        }
+        invalid = [name for name, value in positive.items()
+                   if not isfinite(float(value)) or float(value) <= 0]
+        if invalid:
+            raise ValueError("configuration values must be finite and positive: " + ", ".join(invalid))
+        if (self.grace_s < 0 or not isfinite(self.grace_s)
+                or self.history_spacing_s < 0 or self.history_lag_s < 0):
+            raise ValueError("grace, history spacing and history lag must be finite and non-negative")
+        if self.backoff_max_s < self.backoff_base_s:
+            raise ValueError("BACKOFF_MAX_S must be >= BACKOFF_BASE_S")
+        if self.history_per_hour > 5000:
+            raise ValueError("HISTORY_PER_HOUR must not exceed 5000")
+        if self.rollover_days < 0:
+            raise ValueError("ROLLOVER_DAYS must be non-negative")
+        if self.stop_swing_lookback < 5 or self.stop_swing_buffer_atr < 0:
+            raise ValueError("invalid swing-stop configuration")
+        if self.max_stop_atr < self.stop_atr:
+            raise ValueError("MAX_STOP_ATR must be >= STOP_ATR")
+        if (not 0 < self.entry_min_body_ratio <= 1
+                or not 0 < self.entry_max_opposing_wick_to_body <= 2
+                or not 0.5 < self.entry_close_position <= 1):
+            raise ValueError("invalid entry candle-quality thresholds")
+        if (not 0 < self.volume_min_relative <= 1
+                or not 1 <= self.volume_good_relative < self.volume_strong_relative
+                or not self.volume_strong_relative < self.volume_very_high_relative):
+            raise ValueError("invalid relative-volume thresholds")
+        if (self.regime_lookback_bars < 4
+                or not 0 <= self.regime_sideways_efficiency_max < self.regime_trending_efficiency_min <= 1
+                or not 0 <= self.regime_sideways_ema_gap_atr_max < self.regime_trending_ema_gap_atr_min):
+            raise ValueError("invalid market-regime thresholds")
+        if self.squeeze_width_max_pct >= 1 or self.squeeze_width_median_ratio >= 1:
+            raise ValueError("squeeze width thresholds must be below 1")
+        if not 0 <= self.chop_sideways_ema_gap_atr_max:
+            raise ValueError("invalid choppy-market EMA-gap threshold")
+        if not 0 <= self.impulse_adx_min <= 100 or not 0 <= self.adx_min <= 100:
+            raise ValueError("ADX thresholds must be between 0 and 100")
+        parsed_times = {}
+        for name in ("session_open", "session_close", "entry_from", "entry_to", "square_off"):
+            try:
+                parsed_times[name] = dtime.fromisoformat(getattr(self, name))
+            except (TypeError, ValueError):
+                raise ValueError(f"{name.upper()} must be a valid HH:MM time") from None
+        if not (
+            parsed_times["session_open"] < parsed_times["entry_from"]
+            <= parsed_times["entry_to"] < parsed_times["square_off"]
+            <= parsed_times["session_close"]
+        ):
+            raise ValueError("session, entry and square-off times must be ordered")
+        if self.queue_size < 100:
+            raise ValueError("QUEUE_SIZE must be >= 100")
+
     @classmethod
     def from_env(cls, env=os.environ) -> "Config":
         names = {"api_key": "ANGEL_API_KEY", "client_code": "ANGEL_CLIENT_CODE",
@@ -141,7 +209,10 @@ class Config:
                 continue
             default = f.default
             if isinstance(default, bool):
-                kw[f.name] = v.lower() in ("1", "true", "yes")
+                normalized = v.strip().lower()
+                if normalized not in ("1", "true", "yes", "0", "false", "no"):
+                    raise ValueError(f"{f.name.upper()} must be a boolean")
+                kw[f.name] = normalized in ("1", "true", "yes")
             else:
                 kw[f.name] = type(default)(v)
         return cls(**kw)
