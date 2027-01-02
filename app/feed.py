@@ -252,8 +252,11 @@ class Feed:
             return
         now = self.clock.time()
         self.last_packet = now
-        # Old exchange-time packets are not fresh market data. In particular,
-        # they must not refresh the quote age used by live stop management.
+        # Exchange timestamps outside a bounded window are not usable market data.
+        # They must not refresh the quote age used by live stop management.
+        if tick.exch_ts > tick.recv_ts + 60_000:
+            self.stats["future_exchange_timestamps"] += 1
+            return
         if tick.recv_ts - tick.exch_ts > self.cfg.stale_s * 1000:
             self.stats["stale_exchange_timestamps"] += 1
             return
