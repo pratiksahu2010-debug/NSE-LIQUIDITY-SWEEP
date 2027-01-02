@@ -5,6 +5,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from app.indicators import Indicators, Snap
 from app.instruments import Contract
 from app.service import Service
+from app.setups import EntryCandidate
 from app.strategy import (RegimeAssessment, Signal, Strategy, VolumeAssessment,
                           entry_candle_quality, market_regime, signal_quality_score,
                           volume_confirmation)
@@ -216,33 +217,30 @@ def test_p2_fails_closed_for_invalid_ohlc_and_thresholds(cfg):
     assert entry_candle_quality(valid, "CALL", cfg) == "invalid_quality_config"
 
 
-def test_strategy_applies_p2_before_hybrid_stop(cfg, monkeypatch):
-    import app.strategy as strategy_module
-
+def test_strategy_routes_closed_candle_to_new_engine_before_stop(cfg, monkeypatch):
     class Series:
         def __init__(self):
             self.cur = Snap(at(9, 30), 104, 110, 90, 100, 99, 99, 60, 2, 30, 10, 25, 200, 100)
             self.prev = Snap(at(9, 25), 100, 101, 99, 100, 99, 99, 60, 2, 30, 10, 24, 199, 99)
-
+            self.bars = {}
+            self.snap_history = [self.prev, self.cur]
         def put(self, items):
+            self.bars.update(items)
             return True
 
     cfg.min_bars = 1
     st = Strategy(cfg)
-    st.series["p2"] = Series()
-    monkeypatch.setattr(strategy_module, "setup",
-                        lambda snap, _cfg: "CALL" if snap.start == at(9, 30) else None)
+    st.series["new"] = Series()
+    candidate = EntryCandidate("CALL", "squeeze_breakout", 2.1, "strong", 8.0, {"rvol": 2.1})
+    monkeypatch.setattr(st.entry_engines, "evaluate", lambda *args: candidate)
     stop_calls = []
-    monkeypatch.setattr(strategy_module, "hybrid_stop",
-                        lambda *args: stop_calls.append(args) or 95.0)
-
-    result = st.add("p2", [(at(9, 30), (100, 110, 90, 104, 100))],
+    monkeypatch.setattr("app.strategy.hybrid_stop", lambda *args: stop_calls.append(args) or 95.0)
+    result = st.add("new", [(at(9, 30), (100, 110, 90, 104, 210))],
                     at(9, 35, 10), True)
-    assert result is None
-    assert st.stats["entry_candle_rejected_weak_body"] == 1
-    assert not stop_calls
-
-
+    assert isinstance(result, Signal)
+    assert result.entry_engine == "squeeze_breakout"
+    assert result.relative_volume == 2.1
+    assert result.stop == 95.0 and len(stop_calls) == 1
 
 
 def test_p3_relative_volume_classification_and_minimum(cfg):
@@ -280,38 +278,29 @@ def test_p3_increasing_volume_bonus_and_bad_history(cfg):
     assert result is None and rejection == "invalid_volume"
 
 
-def test_p3_strategy_accepts_normal_volume_and_attaches_rvol(cfg, monkeypatch):
-    import app.strategy as strategy_module
-
+def test_strategy_attaches_volume_impulse_candidate_metadata(cfg, monkeypatch):
     class Series:
         def __init__(self):
             self.cur = Snap(at(9, 30), 109, 110, 99, 100, 99, 99, 60, 2, 30, 10, 25, 200, 100)
             self.prev = Snap(at(9, 25), 100, 101, 99, 100, 99, 99, 60, 2, 30, 10, 24, 199, 99)
-            self.bars = {
-                at(9, 30) - timedelta(minutes=5 * (20 - i)):
-                (100, 101, 99, 100, 100) for i in range(20)
-            }
-
+            self.bars = {}
+            self.snap_history = [self.prev, self.cur]
         def put(self, items):
             self.bars.update(items)
             return True
 
     cfg.min_bars = 1
     st = Strategy(cfg)
-    st.series["p3"] = Series()
-    monkeypatch.setattr(strategy_module, "setup",
-                        lambda snap, _cfg: "CALL" if snap.start == at(9, 30) else None)
-    monkeypatch.setattr(strategy_module, "hybrid_stop", lambda *args: 95.0)
-
-    result = st.add("p3", [(at(9, 30), (100, 110, 99, 109, 100))],
+    st.series["impulse"] = Series()
+    candidate = EntryCandidate("CALL", "volume_impulse", 1.9, "strong", 8.5, {"rvol": 1.9})
+    monkeypatch.setattr(st.entry_engines, "evaluate", lambda *args: candidate)
+    monkeypatch.setattr("app.strategy.hybrid_stop", lambda *args: 95.0)
+    result = st.add("impulse", [(at(9, 30), (100, 110, 99, 109, 190))],
                     at(9, 35, 10), True)
     assert isinstance(result, Signal)
-    assert result.relative_volume == 1.0
-    assert result.volume_classification == "normal"
-    assert not result.volume_increasing
-    assert st.stats["entry_volume_accepted"] == 1
-    assert st.stats["entry_volume_normal"] == 1
-
+    assert result.entry_engine == "volume_impulse"
+    assert result.relative_volume == 1.9
+    assert result.volume_classification == "strong"
 
 
 def test_p4_market_regime_rejects_only_clear_sideways(cfg):
