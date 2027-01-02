@@ -46,9 +46,15 @@ def test_duplicate_and_old_exchange_packets_do_not_refresh_quote_age(cfg, cal, e
     assert feed.stats["stale_exchange_timestamps"] == 1
     assert sub.last_recv == first_recv
 
+    # A future-dated packet is also rejected before it can update the LTP cache.
+    future_ts = clock.current_ms + 120_000
+    feed._on_binary(packet(ts=future_ts, seq=4, ltp=50000, vol=13))
+    assert feed.stats["future_exchange_timestamps"] == 1
+    assert sub.ltp is None
+
     # A genuinely newer packet advances quote freshness and the LTP cache.
     fresh_ts = clock.current_ms
-    feed._on_binary(packet(ts=fresh_ts, seq=4, ltp=10100, vol=13))
+    feed._on_binary(packet(ts=fresh_ts, seq=5, ltp=10100, vol=14))
     assert sub.last_recv == clock.current_ms
     assert sub.last_exch == fresh_ts
     assert sub.ltp == 10100
