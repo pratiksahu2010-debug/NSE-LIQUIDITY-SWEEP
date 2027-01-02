@@ -1,6 +1,7 @@
 """Closed 5-minute Squeeze Breakout and Volume Impulse entry engines."""
 from __future__ import annotations
 from dataclasses import dataclass
+from datetime import timedelta
 from math import isfinite
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,12 @@ def _common(s, prior, cfg):
     need=max(cfg.setup_volume_lookback,cfg.impulse_lookback_bars,cfg.chop_lookback_bars-1)
     return len(prior)>=need and not _choppy(s,prior,cfg)
 
+def _consecutive(snaps,n):
+    if len(snaps)<n: return False
+    tail=snaps[-n:]
+    return all((tail[i].start-tail[i-1].start)==timedelta(minutes=5)
+               for i in range(1,len(tail)))
+
 def _classify(r):
     return "very_high" if r>=2.5 else "strong" if r>=1.8 else "good" if r>=1.3 else "normal"
 
@@ -73,7 +80,10 @@ def _squeeze_recent(prior_snaps,cfg):
     last=max(0,len(flags)-recent)
     for end in range(len(flags)-1,last-1,-1):
         run=0; j=end
-        while j>=0 and flags[j]: run+=1; j-=1
+        while j>=0 and flags[j]:
+            run+=1
+            if j>0 and (prior_snaps[offset+j].start-prior_snaps[offset+j-1].start)!=timedelta(minutes=5): break
+            j-=1
         if run>=n: return True
     return False
 
@@ -100,7 +110,8 @@ def _squeeze(s,prev,prior,prior_snaps,bar,cfg):
         {"rvol":round(r,3),"bb_upper":float(s.bb_upper),"bb_lower":float(s.bb_lower),"squeeze":"confirmed"})
 
 def _impulse(s,prior,prior_snaps,bar,cfg):
-    if not cfg.volume_impulse_enabled or len(prior)<cfg.impulse_lookback_bars: return None
+    if (not cfg.volume_impulse_enabled or len(prior)<cfg.impulse_lookback_bars
+            or not _consecutive(prior_snaps,cfg.impulse_lookback_bars)): return None
     shape=_shape(s)
     if shape is None: return None
     body,pos,rng=shape; n=cfg.impulse_lookback_bars
