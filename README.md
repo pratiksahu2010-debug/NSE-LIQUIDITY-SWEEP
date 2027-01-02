@@ -78,6 +78,13 @@ No target ladder is added or silently changed by this entry-engine replacement. 
 version's existing trade manager remains authoritative for exits. Futures prices are shown;
 the bot does not select an option strike/expiry or execute orders.
 
+Historical warm-up and gap-repair candles rebuild indicators but cannot trigger exits for an
+open trade. Candle-close exits are evaluated only from live finalized 5-minute candles; live
+LTP monitoring handles stop and square-off checks. During a futures rollover, an old contract
+remains subscribed while its trade is active and is released after an explicit exit. If a
+previous-session active trade is found after restart, it is archived as unverified and
+reported by /health instead of being silently treated as closed.
+
 ## Backtesting
 
 The repository includes a deterministic backtest runner that reuses the production
@@ -149,7 +156,9 @@ Then paper trade before using alerts.
 ## Operational caveats
 
 - Render Free local storage is ephemeral. SQLite ledger state and Telegram delivery records
-  can be lost on restart unless persistent storage is configured or the ledger is migrated.
+  can be lost on restart. Use an eligible persistent disk mounted at /var/data and set
+  LEDGER_PATH=/var/data/signal-ledger.sqlite3, or migrate the ledger to a managed database.
+  The default Render Free blueprint does not provide durable SQLite storage.
 - Angel One authentication, WebSocket packet behaviour and Telegram delivery still require
   end-to-end verification against the user's live accounts.
 - The NSE holiday calendar and futures universe require ongoing maintenance.
