@@ -380,7 +380,7 @@ class Strategy:
         self.stats: Counter = Counter()
         self.entry_engines = EntryEngines(cfg)
 
-    def add(self, token: str, items: list, now: datetime, eligible: bool):
+    def add(self, token: str, items: list, now: datetime, eligible: bool, manage_trade: bool = True):
         """items = [(start, (o, h, l, c, volume))] in rupees. Returns a Signal, an Exit or None."""
         s = self.series.setdefault(token, _Series())
         if not s.put(items):
@@ -389,7 +389,11 @@ class Strategy:
         start, end = cur.start, cur.start + BUCKET
         fresh = timedelta(0) <= now - end <= timedelta(seconds=self.cfg.fresh_s)
         if token in self.trades:
-            return self._manage(token, cur, now)
+            # Historical warm-up and gap repair may rebuild indicators, but must never
+            # evaluate exits for a restored position. Only live finalized candles manage it.
+            if manage_trade:
+                return self._manage(token, cur, now)
+            return None
         if not (eligible and fresh and cur.ready and cur.count >= self.cfg.min_bars
                 and prev and prev.start == start - BUCKET and prev.ready):
             return None
