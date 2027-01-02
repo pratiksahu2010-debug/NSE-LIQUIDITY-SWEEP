@@ -31,6 +31,13 @@ class SignalLedger:
                 delivery_key TEXT PRIMARY KEY, body TEXT NOT NULL, created_at REAL NOT NULL,
                 expires_at REAL NOT NULL, status TEXT NOT NULL DEFAULT 'queued'
             );
+            CREATE TABLE IF NOT EXISTS trade_recovery (
+                token TEXT NOT NULL, opened_at TEXT NOT NULL, symbol TEXT NOT NULL,
+                signal_key TEXT NOT NULL, side TEXT NOT NULL, entry REAL NOT NULL,
+                stop REAL NOT NULL, bar_start TEXT NOT NULL, archived_at TEXT NOT NULL,
+                reason TEXT NOT NULL, reviewed_at TEXT,
+                PRIMARY KEY(token, opened_at)
+            );
         """)
         # A process may have died after submitting a request but before seeing Telegram's reply.
         # Never blindly resend that ambiguous request: Telegram sendMessage has no idempotency key.
@@ -103,16 +110,48 @@ class SignalLedger:
             raise
 
     def active_trades(self, today: date) -> list[dict]:
-        # A previous session's position cannot remain an active entry lock on a new trading day.
-        self.db.execute("DELETE FROM active_trades WHERE substr(opened_at, 1, 10) < ?", (today.isoformat(),))
+        # Never silently discard a trade left open by a crash/redeploy. It cannot be
+        # safely resumed as a live position on a later session, so archive it for review.
+        stamp = datetime.now().astimezone().isoformat()
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute(
+                """
+                INSERT OR IGNORE INTO trade_recovery
+                    (token, opened_at, symbol, signal_key, side, entry, stop,
+                     bar_start, archived_at, reason)
+                SELECT token, opened_at, symbol, signal_key, side, entry, stop,
+                       bar_start, ?, 'process did not confirm prior-session square-off'
+                FROM active_trades
+                WHERE substr(opened_at, 1, 10) < ?
+                """,
+                (stamp, today.isoformat()),
+            )
+            self.db.execute(
+                "DELETE FROM active_trades WHERE substr(opened_at, 1, 10) < ?",
+                (today.isoformat(),),
+            )
+            self.db.execute("COMMIT")
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
         return [dict(r) for r in self.db.execute("SELECT * FROM active_trades")]
 
+    def recovery_count(self) -> int:
+        row = self.db.execute(
+            "SELECT COUNT(*) AS n FROM trade_recovery WHERE reviewed_at IS NULL"
+        ).fetchone()
+        return int(row["n"] if row else 0)
+
+    def recovery_records(self) -> list[dict]:
+        return [dict(row) for row in self.db.execute(
+            "SELECT * FROM trade_recovery WHERE reviewed_at IS NULL ORDER BY archived_at"
+        )]
+
     def retain(self, tokens: set[str]):
-        if not tokens:
-            self.db.execute("DELETE FROM active_trades")
-            return
-        marks = ",".join("?" for _ in tokens)
-        self.db.execute(f"DELETE FROM active_trades WHERE token NOT IN ({marks})", tuple(tokens))
+        # Active trade records are lifecycle state, not a cache of the current
+        # instrument mapping. Contract rollovers must not delete them.
+        return None
 
     def queue_delivery(self, key: str, body: str, ttl: float) -> bool:
         now = time.time()
