@@ -183,12 +183,17 @@ class Config:
             raise ValueError("invalid choppy-market EMA-gap threshold")
         if not 0 <= self.impulse_adx_min <= 100 or not 0 <= self.adx_min <= 100:
             raise ValueError("ADX thresholds must be between 0 and 100")
+        parsed_times = {}
         for name in ("session_open", "session_close", "entry_from", "entry_to", "square_off"):
             try:
-                dtime.fromisoformat(getattr(self, name))
+                parsed_times[name] = dtime.fromisoformat(getattr(self, name))
             except (TypeError, ValueError):
                 raise ValueError(f"{name.upper()} must be a valid HH:MM time") from None
-        if not (self.session_open < self.entry_from <= self.entry_to < self.square_off <= self.session_close):
+        if not (
+            parsed_times["session_open"] < parsed_times["entry_from"]
+            <= parsed_times["entry_to"] < parsed_times["square_off"]
+            <= parsed_times["session_close"]
+        ):
             raise ValueError("session, entry and square-off times must be ordered")
         if self.queue_size < 100:
             raise ValueError("QUEUE_SIZE must be >= 100")
