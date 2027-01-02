@@ -71,7 +71,7 @@ def _squeeze_recent(prior_snaps,cfg):
             flags.append(False); continue
         hist=[float(x.bb_width) for x in prior_snaps[:i] if _valid(getattr(x,"bb_width",None))]
         hist=hist[-cfg.squeeze_width_reference_bars:]
-        if len(hist)<max(5,n-1): flags.append(False); continue
+        if len(hist)<cfg.squeeze_width_reference_bars: flags.append(False); continue
         hist.sort(); median=hist[len(hist)//2]
         width_pct=float(s.bb_width)/float(s.bb_mid)
         flags.append(width_pct<=cfg.squeeze_width_max_pct and
