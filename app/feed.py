@@ -264,11 +264,15 @@ class Feed:
         if key in sub.recent:
             self.stats["duplicates"] += 1
             return
+        if sub.last_exch and tick.exch_ts < sub.last_exch:
+            # Do not let out-of-order packets enter the candle builder either:
+            # stale prices/volumes could otherwise corrupt a completed 5m bar.
+            self.stats["out_of_order_exchange_timestamps"] += 1
+            return
         sub.recent.append(key)
         self.last_data = now
-        if tick.exch_ts >= sub.last_exch:
-            sub.received, sub.last_recv, sub.last_exch, sub.ltp, sub.error = (
-                True, tick.recv_ts, tick.exch_ts, tick.ltp, None)
+        sub.received, sub.last_recv, sub.last_exch, sub.ltp, sub.error = (
+            True, tick.recv_ts, tick.exch_ts, tick.ltp, None)
         try:
             self.queue.put_nowait(tick)
         except asyncio.QueueFull:
