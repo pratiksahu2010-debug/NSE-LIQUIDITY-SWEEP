@@ -344,6 +344,11 @@ class Service:
         # The ledger owns trade identity and must not delete an open trade just
         # because its token is no longer the nearest-expiry contract.
         self.warmed &= tokens
+        self.pending = {token: state for token, state in self.pending.items() if token in tokens}
+        self.retry_at = {token: stamp for token, stamp in self.retry_at.items() if token in tokens}
+        self.history_errors = {token: detail for token, detail in self.history_errors.items()
+                               if token in tokens}
+        self.evaluation = {token: state for token, state in self.evaluation.items() if token in tokens}
         self.feed.set_tokens(list(self.names))
         self.mapping_at = self.clock.now()
         self.mapping_error = None
