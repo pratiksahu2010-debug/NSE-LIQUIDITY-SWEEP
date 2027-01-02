@@ -11,7 +11,7 @@ from .broker import AuthError, Broker
 from .candles import FINALIZED, REPAIR_PENDING, CandleEngine
 from .clock import BUCKET, Calendar, Clock
 from .feed import Feed
-from .instruments import load_universe, parse_futures, resolve, tradingview_url
+from .instruments import Contract, load_universe, parse_futures, resolve, tradingview_url
 from .ledger import SignalLedger
 from .strategy import Exit, Signal, Strategy, Trade
 from .telegram import Telegram
@@ -31,7 +31,8 @@ class Service:
         self.engine = CandleEngine(self.cal, cfg.grace_s)
         self.strategy = Strategy(cfg)
         self.ledger = SignalLedger(cfg.ledger_path)
-        for row in self.ledger.active_trades(self.clock.now().date()):
+        self.restored_trade_rows = self.ledger.active_trades(self.clock.now().date())
+        for row in self.restored_trade_rows:
             self.strategy.trades[row["token"]] = Trade(
                 row["side"], row["entry"], row["stop"],
                 datetime.fromisoformat(row["opened_at"]), datetime.fromisoformat(row["bar_start"]))
@@ -83,7 +84,10 @@ class Service:
         newest = max(s for s, _ in items)
         prior_trade = self.strategy.trades.get(token)
         prior_stop = prior_trade.stop if prior_trade else None
-        result = self.strategy.add(token, items, self.clock.now(), live and self.eligible(token, newest))
+        result = self.strategy.add(
+            token, items, self.clock.now(), live and self.eligible(token, newest),
+            manage_trade=live,
+        )
         if live:
             state = self.evaluation.setdefault(token, {"count": 0})
             state["count"] += 1
@@ -285,13 +289,43 @@ class Service:
         if not found:
             raise ValueError("instrument master resolved no contracts")
         self.contracts, self.mapping_errors = found, errors
-        self.names = {c.token: c for c in found.values()}
-        for c in found.values():
+        previous_names = dict(self.names)
+        new_names = {c.token: c for c in found.values()}
+
+        # Keep an old futures contract subscribed while its trade is still open.
+        # A nearest-expiry refresh must never orphan an active position.
+        active_tokens = set(self.strategy.trades)
+        master_by_token = {str(row.get("token", "")): row for row in rows}
+        for token in active_tokens:
+            if token in new_names:
+                continue
+            contract = previous_names.get(token)
+            if contract is None:
+                row = master_by_token.get(token)
+                if row:
+                    try:
+                        expiry = datetime.strptime(str(row["expiry"]), "%d%b%Y").date()
+                        tick_size = float(row["tick_size"]) / 100.0
+                        contract = Contract(
+                            str(row.get("name", "")).upper(), token, str(row["symbol"]),
+                            "NFO", expiry, int(row["lotsize"]), tick_size,
+                            str(row.get("instrumenttype", "FUTSTK")),
+                        )
+                    except (KeyError, TypeError, ValueError, OverflowError):
+                        contract = None
+            if contract is not None:
+                new_names[token] = contract
+            else:
+                self.stats["active_contract_metadata_missing"] += 1
+
+        self.names = new_names
+        for c in self.names.values():
             self.engine.register(c.token, c.underlying, c.symbol, c.expiry, c.instrument_type)
         tokens = set(self.names)
         self.engine.retain(tokens)
         self.strategy.retain(tokens)
-        self.ledger.retain(tokens)
+        # The ledger owns trade identity and must not delete an open trade just
+        # because its token is no longer the nearest-expiry contract.
         self.warmed &= tokens
         self.feed.set_tokens(list(self.names))
         self.mapping_at = self.clock.now()
@@ -324,6 +358,11 @@ class Service:
                 f"{name}: {self.mapping_errors[name]}" for name in sorted(self.mapping_errors)))
         if self.history_error:
             out.append(f"history: {self.history_error}")
+        orphaned = self.ledger.recovery_count()
+        if orphaned:
+            out.append(f"unverified prior-session trades archived: {orphaned}; review before relying on signals")
+        if self.stats["active_contract_metadata_missing"]:
+            out.append("active trade contract metadata missing; old contract cannot be monitored")
         late = self.clock.time() - self.started > 600
         if late and len(self.warmed) < len(self.names or self.universe):
             out.append(f"warm-up incomplete: {len(self.warmed)}/{len(self.universe)}")
