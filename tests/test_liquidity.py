@@ -135,9 +135,9 @@ def test_simultaneous_candidate_never_overwrites_existing_trade_exit(cfg):
     service.strategy.add = lambda *args, **kwargs: Exit("1", "CALL", 98, 100, "stop hit", 5)
 
     def unexpected_candidate(*args, **kwargs):
-        raise AssertionError("liquidity candidate must not replace an exit")
+        raise AssertionError("entry engine must not replace an existing trade exit")
 
-    service.liquidity.on_bar = unexpected_candidate
+    service.strategy.entry_engines.evaluate = unexpected_candidate
     service.on_bars("1", [(start, (10000, 10200, 9800, 9900, 1000))], live=True)
     assert len(sent) == 1
     assert sent[0].startswith("⚪ EXIT CALL TEST")

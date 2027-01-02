@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import deque
+from math import sqrt
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +22,12 @@ class Snap:
     adx: float | None
     count: int
     open: float | None = None
+    ema50: float | None = None
+    ema200: float | None = None
+    bb_mid: float | None = None
+    bb_upper: float | None = None
+    bb_lower: float | None = None
+    bb_width: float | None = None
 
     @property
     def ready(self) -> bool:
@@ -47,6 +55,8 @@ class _Smooth:
 class Indicators:
     def __init__(self, n: int = 14):
         self.ema9, self.ema21 = _Smooth(9, 2 / 10), _Smooth(21, 2 / 22)
+        self.ema50, self.ema200 = _Smooth(50, 2 / 51), _Smooth(200, 2 / 201)
+        self.closes = deque(maxlen=20)
         self.gain, self.loss, self.tr, self.pdm, self.mdm, self.adx = (
             _Smooth(n, 1 / n) for _ in range(6))
         self.prev: tuple[float, float, float] | None = None  # high, low, close
@@ -62,6 +72,15 @@ class Indicators:
         self.count += 1
         rsi = atr = pdi = mdi = adx = None
         e9, e21 = self.ema9.add(c), self.ema21.add(c)
+        e50, e200 = self.ema50.add(c), self.ema200.add(c)
+        self.closes.append(float(c))
+        bb_mid = bb_upper = bb_lower = bb_width = None
+        if len(self.closes) == 20:
+            bb_mid = sum(self.closes) / 20
+            variance = sum((x - bb_mid) ** 2 for x in self.closes) / 20
+            deviation = 2 * sqrt(variance)
+            bb_upper, bb_lower = bb_mid + deviation, bb_mid - deviation
+            bb_width = bb_upper - bb_lower
         if self.prev:
             ph, pl, pc = self.prev
             up, down = h - ph, pl - low
@@ -76,4 +95,5 @@ class Indicators:
                 adx = self.adx.add(100 * abs(pdi - mdi) / (pdi + mdi) if pdi + mdi else 0)
         self.prev = (h, low, c)
         return Snap(start, c, h, low, e9, e21, self.pv / self.vol if self.vol else None,
-                    rsi, atr, pdi, mdi, adx, self.count, o)
+                    rsi, atr, pdi, mdi, adx, self.count, o, e50, e200,
+                    bb_mid, bb_upper, bb_lower, bb_width)

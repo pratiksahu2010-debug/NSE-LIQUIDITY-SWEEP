@@ -8,8 +8,10 @@ from math import isfinite
 
 from .clock import BUCKET
 from .indicators import Indicators, Snap
+from .setups import EntryEngines
 
-KEEP = 450  # bars per contract (about 6 sessions)
+
+KEEP = 750  # retain at least 600 completed 5-minute bars plus indicator warm-up
 
 
 @dataclass
@@ -27,7 +29,7 @@ class Signal:
     trend_efficiency: float = 0.0
     ema_gap_atr: float = 0.0
     quality_score: float = 0.0
-    quality_breakdown: dict[str, float] | None = None
+    quality_breakdown: dict[str, float | str] | None = None
     entry_engine: str = "legacy"
     cvd_delta: float | None = None
     cvd_ratio: float | None = None
@@ -74,6 +76,7 @@ class _Series:
         self.ind = Indicators()
         self.cur: Snap | None = None
         self.prev: Snap | None = None
+        self.snap_history: list[Snap] = []
 
     def put(self, items) -> bool:
         """Apply [(start, bar)]. Appends are O(1); corrections and back-fill replay once."""
@@ -86,9 +89,13 @@ class _Series:
             self.bars = {s: self.bars[s] for s in sorted(self.bars)[-KEEP:]}
         if not append:
             self.ind, self.cur, self.prev = Indicators(), None, None
+            self.snap_history = []
             changed = list(self.bars.items())
         for s, b in changed:
             self.prev, self.cur = self.cur, self.ind.update(s, *b)
+            self.snap_history.append(self.cur)
+        if len(self.snap_history) > KEEP:
+            self.snap_history = self.snap_history[-KEEP:]
         return True
 
 
@@ -371,6 +378,7 @@ class Strategy:
         self.trades: dict[str, Trade] = {}
         self.cooldown: dict[str, datetime] = {}
         self.stats: Counter = Counter()
+        self.entry_engines = EntryEngines(cfg)
 
     def add(self, token: str, items: list, now: datetime, eligible: bool):
         """items = [(start, (o, h, l, c, volume))] in rupees. Returns a Signal, an Exit or None."""
@@ -387,46 +395,32 @@ class Strategy:
             return None
         if not time.fromisoformat(self.cfg.entry_from) <= end.time() <= time.fromisoformat(self.cfg.entry_to):
             return None
-        side = setup(cur, self.cfg)
-        # Fire only on the bar where the technical setup appears, with trend strength rising.
-        if not side or side == setup(prev, self.cfg) or cur.adx <= prev.adx:
-            return None
-        rejection = entry_candle_quality(cur, side, self.cfg)
-        if rejection:
-            self.stats[f"entry_candle_rejected_{rejection}"] += 1
-            return None
         prior = [bar for bar_start, bar in sorted(s.bars.items()) if bar_start < cur.start]
         current_bar = s.bars.get(cur.start)
         if current_bar is None or len(current_bar) < 5:
-            self.stats["entry_volume_rejected_invalid_volume"] += 1
+            self.stats["entry_rejected_invalid_current_bar"] += 1
             return None
-        volume, volume_rejection = volume_confirmation(prior, current_bar[4], self.cfg)
-        if volume_rejection:
-            self.stats[f"entry_volume_rejected_{volume_rejection}"] += 1
-            return None
-        regime, regime_rejection = market_regime(cur, prior, self.cfg)
-        if regime_rejection:
-            self.stats[f"entry_regime_rejected_{regime_rejection}"] += 1
+        prior_snaps = s.snap_history[:-1]
+        candidate = self.entry_engines.evaluate(cur, prev, prior, prior_snaps, current_bar)
+        if candidate is None:
             return None
         if now < self.cooldown.get(token, now):
             return None
-        stop = hybrid_stop(side, cur.close, cur.atr, prior, self.cfg)
+        stop = hybrid_stop(candidate.side, cur.close, cur.atr, prior, self.cfg)
         if stop is None:
             self.stats["stop_rejected"] += 1
             return None
-        quality_score, quality_breakdown = signal_quality_score(cur, side, stop, volume, regime)
-        self.stats[side] += 1
+        self.stats[candidate.side] += 1
         self.stats["hybrid_stop_accepted"] += 1
-        self.stats["entry_candle_accepted"] += 1
-        self.stats["entry_volume_accepted"] += 1
-        self.stats[f"entry_volume_{volume.classification}"] += 1
-        if volume.increasing:
-            self.stats["entry_volume_increasing"] += 1
-        self.stats[f"entry_regime_{regime.classification}"] += 1
-        return Signal(token, side, cur.close, stop, cur, volume.relative_volume,
-                      volume.classification, volume.increasing, volume.score,
-                      regime.classification, regime.efficiency, regime.ema_gap_atr,
-                      quality_score, quality_breakdown)
+        self.stats[f"entry_engine_{candidate.engine}"] += 1
+        return Signal(token, candidate.side, cur.close, stop, cur,
+                      relative_volume=candidate.relative_volume,
+                      volume_classification=candidate.volume_classification,
+                      volume_score=min(10, int(candidate.relative_volume * 2)),
+                      market_regime="chop_filter_passed",
+                      quality_score=candidate.quality_score,
+                      quality_breakdown=candidate.details,
+                      entry_engine=candidate.engine)
 
     def open(self, sig: Signal, now: datetime):
         self.trades[sig.token] = Trade(sig.side, sig.price, sig.stop, now, sig.snap.start)
