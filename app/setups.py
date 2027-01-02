@@ -43,7 +43,9 @@ def _choppy(s, prior, cfg):
 
 def _common(s, prior, cfg):
     if s is None or not s.ready or s.open is None: return False
-    fields=(s.open,s.high,s.low,s.close,s.atr,s.vwap,s.adx,s.pdi,s.mdi)
+    fields=(s.open,s.high,s.low,s.close,s.atr,s.vwap,s.adx,s.pdi,s.mdi,
+            getattr(s,"ema9",None),getattr(s,"ema21",None),getattr(s,"ema50",None),
+            getattr(s,"ema200",None),getattr(s,"bb_upper",None),getattr(s,"bb_lower",None))
     if not all(_valid(x) for x in fields) or s.atr<=0 or s.close<=0 or s.high<s.low: return False
     need=max(cfg.setup_volume_lookback,cfg.impulse_lookback_bars,cfg.chop_lookback_bars-1)
     return len(prior)>=need and not _choppy(s,prior,cfg)
