@@ -59,7 +59,7 @@ Incremental, dependency-free indicators:
 - Wilder ATR(14), RSI(14), +DI/-DI and ADX(14)
 
 The service requires at least 600 completed 5-minute candles per futures contract before
-entry eligibility. It requests 20 calendar days of historical data; the service remains in
+entry eligibility. It requests 28 calendar days of historical data; the service remains in
 history_warming/degraded state if the broker returns fewer than the configured minimum.
 History candles seed indicators only and are never dispatched as retrospective entries.
 The live entry decision occurs only after a finalized 5-minute candle and the existing
