@@ -202,6 +202,17 @@ class Service:
         if delivery_key is None:
             delivery_key = f"exit:{e.token}:{e.side}:{e.entry:.4f}:{e.reason}"
         self.telegram.send(message, ttl=1800, key=delivery_key)
+        # Once the old-contract position is explicitly closed, release its
+        # temporary subscription and indicator state.
+        if c is not None:
+            current = self.contracts.get(c.underlying)
+            if current is not None and current.token != e.token:
+                self.names.pop(e.token, None)
+                self.engine.retain(set(self.names))
+                self.strategy.retain(set(self.names))
+                self.warmed.discard(e.token)
+                self.pending.pop(e.token, None)
+                self.feed.set_tokens(list(self.names))
 
     async def candle_loop(self):
         while True:
