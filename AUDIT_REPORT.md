@@ -51,17 +51,16 @@ classification, duplicate/stale/out-of-order/future quote handling, and per-symb
 1. **Render Free persistence:** SQLite on the default project filesystem is ephemeral. Restart-safe state requires a persistent disk on an eligible service or migration to a managed database. This branch does not invent a database URL or credentials.
 2. **Historical trade recovery:** A trade still recorded as active from a previous date is archived as unverified. The bot deliberately does not fabricate an exit price or claim the position was squared off. The operator must reconcile it.
 3. **Missing old-contract metadata:** If the broker instrument master no longer contains an active trade's token and the process has no previous in-memory contract metadata, the service preserves the trade state and raises a health warning, but cannot subscribe to a contract whose metadata is unavailable.
-4. **NSE calendar:** The committed calendar is year-bounded. Add each new year's official holidays/special sessions before that year begins; an unknown year fails closed.
+4. **NSE calendar:** The committed calendar is year-bounded. Add each new year's official holidays/special sessions before that year begins; an unknown year fails closed. The 2027 F&O holiday list is present. Muhurat trading on 29 October 2027 remains disabled until NSE publishes the special-session timings and they are added to `special_sessions`.
 5. **Actual option selection:** CALL/PUT is directional bias on the futures contract. There is no option strike/expiry/premium/spread selector.
 6. **External integrations:** Angel One authentication, current instrument-master schema, live WebSocket packet compatibility, Telegram delivery and Render lifecycle still require controlled live verification.
 7. **Trading performance:** CI and code correctness do not establish profitability. Backtesting and paper validation are intentionally left to the user.
 
 ## Verification status
 
-The latest main-branch baseline passed Ruff and 80 tests. This follow-up also tests Angel One JSON authentication-code handling. This follow-up adds a regression
-asserting that a unique but out-of-order tick cannot enter the 5-minute candle queue. The
-follow-up workflow must pass before merge. This verifies the automated suite, not a live
-broker/Telegram session. A static source review cannot substitute for a clean deployment or live feed test.
+The latest main-branch CI run after the feed-integrity and history-authentication fixes passed
+Ruff and **82 tests**. This verifies the automated suite, not a live broker/Telegram session.
+A static source review cannot substitute for a clean deployment or live feed test.
 
 ## Release position
 
