@@ -136,8 +136,9 @@ assumptions before paper trading.
 
 ## Endpoints
 
-- /ping — HTTP 204 keepalive.
-- /health — readiness and component errors.
+- /ping — HTTP 204 liveness endpoint used by Render; it does not claim the strategy is ready.
+- /health — readiness and component errors; remains degraded until contract mapping and
+  600-bar warm-up are complete and required live-session components are healthy.
 - /symbols — mapping, subscription, warm-up and finalized-candle evaluation state per symbol.
 
 ## Verification
