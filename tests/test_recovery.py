@@ -1,6 +1,8 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from app.indicators import Snap
+from app.instruments import Contract
+from app.service import Service
 from app.ledger import SignalLedger
 from app.strategy import Signal, Strategy
 
@@ -77,3 +79,60 @@ def test_config_rejects_invalid_cross_field_risk_and_session_values():
         Config(stop_atr=3.0, max_stop_atr=2.5)
     with pytest.raises(ValueError, match="ordered"):
         Config(entry_to="15:20", square_off="15:15")
+
+
+
+def test_mapping_refresh_keeps_open_old_contract_subscribed(cfg, monkeypatch):
+    class Broker:
+        failures = 0
+
+        async def master(self):
+            return b""
+
+    class Telegram:
+        error = None
+
+        def send(self, *args, **kwargs):
+            return None
+
+    service = Service(cfg, broker=Broker(), telegram=Telegram())
+    service.universe = ["U001"]
+    old = Contract("U001", "old", "U001JANFUT", "NFO", date(2027, 1, 25), 50, 0.05)
+    new = Contract("U001", "new", "U001FEBFUT", "NFO", date(2027, 2, 25), 50, 0.05)
+    service.names = {"old": old}
+    service.strategy.open(_signal("old"), at(10, 5))
+
+    monkeypatch.setattr("app.service.parse_futures", lambda raw: [{"token": "old"}])
+    monkeypatch.setattr("app.service.resolve", lambda rows, universe, today, rollover: ({"U001": new}, {}))
+
+    import asyncio
+    asyncio.run(service.refresh_mapping())
+
+    assert service.contracts["U001"].token == "new"
+    assert set(service.names) == {"old", "new"}
+    assert set(service.feed.subs) == {"old", "new"}
+    assert "old" in service.strategy.trades
+    service.ledger.close()
+
+
+def test_readiness_is_degraded_until_mapping_and_warmup(cfg):
+    from app.instruments import Contract
+    from app.service import Service
+    from .conftest import clock_at
+
+    class Broker:
+        failures = 0
+        last_error = None
+
+    class Telegram:
+        error = None
+
+    service = Service(cfg, clock=clock_at(at(10, 0)), broker=Broker(), telegram=Telegram())
+    assert any("instrument mapping not initialized" in item for item in service.errors())
+
+    contract = Contract("U001", "T1", "U001FUT", "NFO", date(2027, 1, 25), 50, 0.05)
+    service.contracts = {"U001": contract}
+    service.names = {"T1": contract}
+    errors = service.errors()
+    assert any("warm-up incomplete: 0/1" in item for item in errors)
+    service.ledger.close()
