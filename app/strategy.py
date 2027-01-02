@@ -486,6 +486,7 @@ class Strategy:
         self.stats.clear()
 
     def retain(self, tokens: set[str]):
+        # Series for retired contracts may be discarded, but active trade state
+        # must survive until an explicit exit or a visible recovery archive.
         for tok in set(self.series) - tokens:
             del self.series[tok]
-            self.trades.pop(tok, None)
