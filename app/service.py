@@ -10,16 +10,14 @@ from . import protocol
 from .broker import AuthError, Broker
 from .candles import FINALIZED, REPAIR_PENDING, CandleEngine
 from .clock import BUCKET, Calendar, Clock
-from .candles_1m import MinuteEngine
 from .feed import Feed
 from .instruments import load_universe, parse_futures, resolve, tradingview_url
 from .ledger import SignalLedger
-from .liquidity import LiquiditySweepEngine
 from .strategy import Exit, Signal, Strategy, Trade
 from .telegram import Telegram
 
 log = logging.getLogger("service")
-WARMUP_DAYS = 10  # calendar days of history, enough to settle Wilder smoothing
+WARMUP_DAYS = 20  # enough sessions to retrieve the required 600 completed 5-minute bars
 CANDIDATE_COLLECTION_WINDOW = timedelta(seconds=2)
 MAX_DISPATCH_LATENESS = timedelta(seconds=2)
 
@@ -31,19 +29,7 @@ class Service:
         self.cal = Calendar(cfg.calendar_file, cfg.session_open, cfg.session_close)
         self.broker = broker or Broker(cfg, self.clock)
         self.engine = CandleEngine(self.cal, cfg.grace_s)
-        self.minute_engine = MinuteEngine(self.cal, cfg.grace_s)
-        self.minute_history: dict[str, deque] = {}
         self.strategy = Strategy(cfg)
-        self.liquidity = LiquiditySweepEngine(
-            lookback=cfg.liquidity_lookback_bars,
-            pivot=cfg.liquidity_pivot_bars,
-            sweep_atr=cfg.liquidity_sweep_atr,
-            mss_buffer_atr=cfg.liquidity_mss_buffer_atr,
-            max_wait=cfg.liquidity_mss_max_wait,
-            min_rvol=cfg.liquidity_min_rvol,
-            min_cvd_ratio=cfg.liquidity_min_cvd_ratio,
-            max_stop_atr=cfg.liquidity_max_stop_atr,
-            stop_buffer_atr=cfg.liquidity_stop_buffer_atr)
         self.ledger = SignalLedger(cfg.ledger_path)
         for row in self.ledger.active_trades(self.clock.now().date()):
             self.strategy.trades[row["token"]] = Trade(
@@ -82,55 +68,22 @@ class Service:
             s.date() == start.date() and s <= start for s in self.pending.get(token, ()))
 
     def on_tick(self, tick):
-        # Independent 1m analytics consumes the same validated tick; the existing
-        # 5m CandleEngine still receives the unchanged tick in Feed.process.
-        self.minute_engine.on_tick(tick)
-        # Angel One QUOTE has no aggressor flag. The legacy flow engine remains
-        # explicitly a tick-rule LTQ proxy until Phase 2 replaces its sweep input.
-        from .clock import IST
-        ts = datetime.fromtimestamp(tick.exch_ts / 1000, IST)
-        self.liquidity.on_tick(tick.token, ts, tick.ltp / 100, tick.ltq)
+        # Entry engines consume finalized 5-minute candles only.
+        return None
 
     def on_gap(self, since_ms: int):
-        self.minute_engine.mark_gap(since_ms)
+        return None
 
     def on_bars(self, token: str, bars: list, live: bool = False):
-        """bars = [(start, (o, h, l, c, volume))] in paise."""
+        """Apply completed 5-minute bars; entries are evaluated only on live closes."""
         if not bars:
             return
-        items = [(s, (o / 100, h / 100, low / 100, c / 100, v)) for s, (o, h, low, c, v) in bars]
+        items = [(s, (o / 100, h / 100, low / 100, c / 100, v))
+                 for s, (o, h, low, c, v) in bars]
         newest = max(s for s, _ in items)
         prior_trade = self.strategy.trades.get(token)
         prior_stop = prior_trade.stop if prior_trade else None
         result = self.strategy.add(token, items, self.clock.now(), self.eligible(token, newest))
-        # Hybrid engine evaluates each newly finalized live 5m bar; history warm-up
-        # is intentionally not allowed to emit retrospective alerts.
-        if live and token in self.warmed and items:
-            if isinstance(result, Signal):
-                result = None  # do not mix legacy EMA/VWAP entries with the selected hybrid engine
-            # Never replace an exit with a simultaneous new entry candidate. The
-            # exit must be delivered and the persistent ledger closed first.
-            if not isinstance(result, Exit):
-                for bar_start, (o, h, low, close, volume) in items:
-                    snap = self.strategy.series[token].cur
-                    if snap and snap.start == bar_start and snap.atr:
-                        candidate = self.liquidity.on_bar(
-                            token, (bar_start, o, h, low, close, volume, snap.atr))
-                        if candidate:
-                            self.stats["liquidity_sweep_mss_candidates"] += 1
-                            # Map underlying structure to the existing CALL/PUT signal contract.
-                            result = Signal(
-                                token, candidate.side, candidate.price, candidate.stop, snap,
-                                relative_volume=candidate.relative_volume,
-                                volume_classification="high" if candidate.relative_volume >= 1.5 else "elevated",
-                                volume_score=min(10, int(candidate.relative_volume * 2)),
-                                quality_score=candidate.setup_score,
-                                quality_breakdown={"relative_volume": candidate.relative_volume,
-                                                   "cvd_proxy_ratio": candidate.cvd_ratio},
-                                entry_engine="liquidity_sweep_cvd_proxy_mss_5m",
-                                cvd_delta=candidate.cvd_delta, cvd_ratio=candidate.cvd_ratio,
-                                sweep_level=candidate.sweep_level, mss_level=candidate.mss_level)
-
         if live:
             state = self.evaluation.setdefault(token, {"count": 0})
             state["count"] += 1
@@ -247,19 +200,14 @@ class Service:
             if now.date() != self.day:
                 self.day = now.date()
                 self.strategy.new_day()
-                self.liquidity.reset_session()
                 self.ledger.active_trades(now.date())
                 self.sent_per_bar.clear()
                 self.pending.clear()
                 self.candidate_batches.clear()
                 self.candidate_deadlines.clear()
                 self.sealed_candidate_bars.clear()
-                self.minute_history.clear()
             self.feed.drain()  # apply queued ticks before closing a bucket
             self.on_candles(self.engine.flush(now, self.feed.last_packet * 1000))
-            for minute in self.minute_engine.flush(now):
-                history = self.minute_history.setdefault(minute.token, deque(maxlen=120))
-                history.append(minute)
             self.dispatch()
             if self.feed.in_session():
                 for token in list(self.strategy.trades):
@@ -291,8 +239,8 @@ class Service:
             return
         start = now - timedelta(days=WARMUP_DAYS) if warm else min(holes)
         bars = self._complete(await self.broker.candles(token, start, now), token)
-        if warm and not bars:
-            raise RuntimeError("history returned no candles")
+        if warm and len(bars) < self.cfg.min_bars:
+            raise RuntimeError(f"history insufficient: {len(bars)}/{self.cfg.min_bars} completed 5-minute bars")
         for s, b in bars:
             if s.date() == now.date():
                 self.engine.mark_done(token, s)
@@ -304,7 +252,6 @@ class Service:
             # Seed confirmed price structure, but never replay historical signals.
             history_items = [(s, o / 100, h / 100, low / 100, c / 100, v)
                              for s, (o, h, low, c, v) in bars]
-            self.liquidity.warmup(token, history_items)
         left = self.pending.get(token, {})
         for s in holes:
             if s in left:
@@ -343,12 +290,8 @@ class Service:
         self.names = {c.token: c for c in found.values()}
         for c in found.values():
             self.engine.register(c.token, c.underlying, c.symbol, c.expiry, c.instrument_type)
-            self.minute_engine.register(c.token, c.instrument_type, c.expiry)
         tokens = set(self.names)
         self.engine.retain(tokens)
-        self.minute_engine.retain(tokens)
-        self.minute_history = {token: bars for token, bars in self.minute_history.items()
-                               if token in tokens}
         self.strategy.retain(tokens)
         self.ledger.retain(tokens)
         self.warmed &= tokens
@@ -423,8 +366,6 @@ class Service:
                 age = None
                 if last_eval:
                     age = max(0.0, (now - datetime.fromisoformat(last_eval)).total_seconds())
-                minute_bars = self.minute_history.get(token, ())
-                last_minute = minute_bars[-1] if minute_bars else None
                 if not in_session:
                     status = "market_closed"
                 elif not sub or not sub.sent:
@@ -453,9 +394,6 @@ class Service:
                     "evaluations": evaluation.get("count", 0),
                     "last_evaluated_candle": evaluation.get("bar_start"),
                     "last_evaluated_at": last_eval,
-                    "one_minute_bars": len(minute_bars),
-                    "last_minute_start": last_minute.start.isoformat() if last_minute else None,
-                    "minute_flow_quality": last_minute.flow_quality if last_minute else None,
                 }
             counts[item["status"]] += 1
             symbols.append(item)
