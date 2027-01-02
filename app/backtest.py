@@ -118,7 +118,13 @@ def run_backtest(groups: dict[str, list[Bar]], cfg: Config, cost_bps: float = 3.
     timeline = sorted((bar.start, symbol, bar) for symbol, rows in groups.items() for bar in rows)
     last_bar_of_day = {(symbol, bar.start.date()): bar.start
                        for symbol, rows in groups.items() for bar in rows}
+    current_day = None
     for stamp, symbol, bar in timeline:
+        if current_day is not None and stamp.date() != current_day:
+            # Match the production daily cooldown/stat reset after all symbols' prior-day
+            # last available candles have been processed and positions have been closed.
+            strategy.new_day()
+        current_day = stamp.date()
         token = symbol
         now = stamp + BAR + timedelta(seconds=6)
         latest[token] = bar
