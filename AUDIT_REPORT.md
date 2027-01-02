@@ -36,7 +36,8 @@ finalized 5-minute candles. The bot is signal-only and does not place broker ord
 | Prior-session recovery | Active rows left from a prior date are archived in `trade_recovery` with their entry, stop, contract and reason before the active lock is cleared. They are surfaced as a health warning rather than silently deleted. |
 | Broker history parsing | Naive Angel One candle timestamps are interpreted as IST. Malformed rows are skipped individually; timestamps, OHLC and volume are validated before ingestion. |
 | Configuration | Added finite-value, positive-range, cross-field, session-time, stop, volume, regime and boolean environment validation. |
-| Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. |
+| Dispatch and readiness | Missing contract metadata is handled without crashing dispatch. Symbol readiness reports the currently mapped contract rather than an old contract retained for trade management. /health remains degraded until mapping and all current contracts are warmed; Render uses /ping as liveness. |
+| Live exit pricing | Cached LTP is ignored for stop/square-off management after the configured stale-feed threshold. A stale quote cannot be presented as a current observation. |
 
 Regression tests were added for historical-exit suppression, active-trade retention through mapping cleanup, and prior-session trade archival.
 
