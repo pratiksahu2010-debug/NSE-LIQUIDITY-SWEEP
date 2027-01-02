@@ -154,11 +154,13 @@ class Service:
                     self.stats["signals_cooldown_blocked"] += 1
                     continue
                 c, x = self.names[s.token], s.snap
+                ema50 = f"{x.ema50:.2f}" if x.ema50 is not None else "n/a"
+                ema200 = f"{x.ema200:.2f}" if x.ema200 is not None else "n/a"
                 icon, opt = ("🟢", "CE") if s.side == "CALL" else ("🔴", "PE")
                 message = (
                     f"{icon} {s.side} ({opt}) {c.underlying}\n"
                     f"Fut {c.symbol}: {s.price:.2f}\nStop (fut): {s.stop:.2f}\n"
-                    f"EMA9/21/50/200 {x.ema9:.2f}/{x.ema21:.2f}/{x.ema50:.2f}/{x.ema200:.2f} | VWAP {x.vwap:.2f}\n"
+                    f"EMA9/21/50/200 {x.ema9:.2f}/{x.ema21:.2f}/{ema50}/{ema200} | VWAP {x.vwap:.2f}\n"
                     f"RSI {x.rsi:.0f} | ADX {x.adx:.0f} | +DI {x.pdi:.0f} -DI {x.mdi:.0f}\n"
                     f"Volume RVOL {s.relative_volume:.2f}x ({s.volume_classification})\n"
                     f"Market filter: {s.market_regime}\n"
