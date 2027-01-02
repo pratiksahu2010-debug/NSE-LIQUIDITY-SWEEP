@@ -290,9 +290,9 @@ def _volume_impulse(snap, prior_bars, prior_snaps, current_bar, cfg):
         if not all(_valid(value) for value in emas):
             return None
         aligned = (
-            emas[0] > emas[1] > emas[2]
+            snap.close > emas[0] > emas[1] > emas[2]
             if side == "CALL"
-            else emas[0] < emas[1] < emas[2]
+            else snap.close < emas[0] < emas[1] < emas[2]
         )
         if not aligned:
             return None
