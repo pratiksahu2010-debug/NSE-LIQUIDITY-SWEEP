@@ -233,7 +233,8 @@ class Service:
             if self.feed.in_session():
                 for token in list(self.strategy.trades):
                     sub = self.feed.subs.get(token)
-                    if sub and sub.ltp and sub.received:
+                    if (sub and sub.ltp and sub.received and sub.last_recv
+                            and self.clock.ms() - sub.last_recv <= self.cfg.stale_s * 1000):
                         if e := self.strategy.on_price(token, sub.ltp / 100, now):
                             self.send_exit(e)
             await asyncio.sleep(self.cfg.tick_s)
