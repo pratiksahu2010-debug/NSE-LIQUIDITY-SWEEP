@@ -226,9 +226,14 @@ class Service:
                 self.candidate_deadlines.clear()
                 self.sealed_candidate_bars.clear()
             self.feed.drain()  # apply queued ticks before closing a bucket
-            # Use last accepted exchange-time data, not merely any socket packet:
-            # duplicate/stale packets must not certify a candle as feed-confirmed.
-            self.on_candles(self.engine.flush(now, self.feed.last_data * 1000))
+            # Candle confirmation is per contract: one active symbol must not
+            # certify another symbol's stalled/partial candle as complete.
+            alive_by_token = {
+                token: sub.last_recv
+                for token, sub in self.feed.subs.items()
+                if sub.received and sub.last_recv
+            }
+            self.on_candles(self.engine.flush(now, alive_by_token))
             self.dispatch()
             if self.feed.in_session():
                 for token in list(self.strategy.trades):
