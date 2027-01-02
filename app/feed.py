@@ -250,13 +250,25 @@ class Feed:
         if sub is None:
             self.stats["unknown_token"] += 1
             return
-        self.last_data = self.last_packet = self.clock.time()
-        sub.received, sub.last_recv, sub.error = True, tick.recv_ts, None
+        now = self.clock.time()
+        self.last_packet = now
+        # Exchange timestamps outside a bounded window are not usable market data.
+        # They must not refresh the quote age used by live stop management.
+        if tick.exch_ts > tick.recv_ts + 60_000:
+            self.stats["future_exchange_timestamps"] += 1
+            return
+        if tick.recv_ts - tick.exch_ts > self.cfg.stale_s * 1000:
+            self.stats["stale_exchange_timestamps"] += 1
+            return
         key = (tick.seq, tick.exch_ts, tick.volume, tick.ltp)
         if key in sub.recent:
             self.stats["duplicates"] += 1
             return
         sub.recent.append(key)
+        self.last_data = now
+        if tick.exch_ts >= sub.last_exch:
+            sub.received, sub.last_recv, sub.last_exch, sub.ltp, sub.error = (
+                True, tick.recv_ts, tick.exch_ts, tick.ltp, None)
         try:
             self.queue.put_nowait(tick)
         except asyncio.QueueFull:
