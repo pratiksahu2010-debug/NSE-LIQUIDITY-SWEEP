@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from math import isfinite
 import re
 import time
 from collections import deque
@@ -161,8 +162,26 @@ class Broker:
             raise BrokerError(f"history error {code}")
         out = {}
         for row in data.get("data") or []:
-            ts = datetime.fromisoformat(row[0]).astimezone(IST)
-            o, h, low, c = (round(float(x) * 100) for x in row[1:5])
-            if low <= min(o, c) <= max(o, c) <= h and low > 0:
-                out[ts] = (o, h, low, c, int(row[5]))
+            try:
+                if not isinstance(row, (list, tuple)) or len(row) < 6:
+                    continue
+                ts = datetime.fromisoformat(str(row[0]))
+                # Angel One history timestamps are commonly timezone-naive IST.
+                # Treat naive values as IST rather than the Render host's local timezone.
+                ts = ts.replace(tzinfo=IST) if ts.tzinfo is None else ts.astimezone(IST)
+                prices = [float(value) for value in row[1:5]]
+                volume_value = float(row[5])
+                if not all(isfinite(value) and value > 0 for value in prices):
+                    continue
+                if not isfinite(volume_value) or volume_value < 0 or not volume_value.is_integer():
+                    continue
+                o, h, low, c = (round(value * 100) for value in prices)
+                volume = int(volume_value)
+                if (ts.minute % 5 != 0 or ts.second != 0 or ts.microsecond != 0
+                        or low > min(o, c) or max(o, c) > h or low <= 0 or h < low):
+                    continue
+                out[ts] = (o, h, low, c, volume)
+            except (TypeError, ValueError, OverflowError, IndexError):
+                # One malformed broker row must not discard the other valid candles.
+                continue
         return out
