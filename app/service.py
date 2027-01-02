@@ -359,6 +359,8 @@ class Service:
                 token, contract = mapped
                 sub = self.feed.subs.get(token)
                 evaluation = self.evaluation.get(token, {})
+                series = self.strategy.series.get(token)
+                completed_bars = series.cur.count if series and series.cur else 0
                 last_eval = evaluation.get("evaluated_at")
                 age = None
                 if last_eval:
@@ -384,6 +386,9 @@ class Service:
                     "contract": contract.symbol, "token": token,
                     "subscribed": bool(sub and sub.sent),
                     "warmed": token in self.warmed,
+                    "completed_5m_bars": completed_bars,
+                    "required_5m_bars": self.cfg.min_bars,
+                    "entry_engines": ["squeeze_breakout", "volume_impulse"],
                     "tick_received": bool(sub and sub.received),
                     "tick_age_seconds": (round(max(0, self.clock.ms() - sub.last_recv) / 1000, 1)
                                          if sub and sub.last_recv else None),
@@ -398,6 +403,8 @@ class Service:
             "configured": len(self.universe),
             "mapped": len(self.names),
             "warmed": len(self.warmed),
+            "required_5m_bars": self.cfg.min_bars,
+            "entry_engines_enabled": self.cfg.entry_engines_enabled,
             "evaluated": counts["evaluated"],
             "counts_by_status": dict(sorted(counts.items())),
             "symbols": symbols,
